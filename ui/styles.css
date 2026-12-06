@@ -1399,6 +1399,9 @@ svg { flex-shrink: 0; }
 
 /* ---------- timeline editor ---------- */
 .timeline-editor { min-width: 0; }
+.timeline-layer-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.timeline-layer-controls .muted { margin: 0; }
+.timeline-empty-track > div { border: 1px dashed var(--line-2); background: transparent; }
 .timeline-surface { position: relative; margin-top: 14px; padding-bottom: 8px; border: 1px solid var(--line); border-radius: var(--r-xs); background: rgba(90, 104, 140, .035); }
 .timeline-ruler {
   position: relative;

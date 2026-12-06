@@ -476,6 +476,77 @@ existing 120000ms test limit; its macOS job passed. Original upstream run
 these older runs do not certify the new source, and a later local export pass does
 not establish a repair for the retained CI failure or A28/A29/A32.
 
+## Layer and timing follow-up (2026-12-06)
+
+The next user report identified two remaining interactions: changing a video's
+layer and adjusting the gap between clips. The previous editor only used pointer
+X, rendered populated rows and fitted the final clip to the right edge. The shared
+TimelineEditor now uses pointer Y to move between actual stored tracks, keeps an
+empty upper drop row and retains emptied rows during editing. Video rows descend
+by track number, matching the existing preview/FFmpeg upper-layer ordering; audio
+rows stay below visual rows. The selected clip also has up/down track buttons.
+Existing same-track free-gap and trim constraints still apply on the target track.
+
+The time ruler retains empty time after the content. Both its scale and drop-row
+geometry are frozen through a gesture; pointer capture belongs to the stable
+surface rather than a button that is reparented when its track changes. A move
+preserves source in-point and duration, and one undo restores a whole gesture.
+The original production-workbench caller shares this correction with VideoWorkspace.
+No engine, persistence, external API or rendering contract changed.
+
+Executed checks for this follow-up:
+
+| Check | Actual result | Evidence under artifacts/architecture/motion-editor/ |
+| --- | --- | --- |
+| npm ci / build / diff check | Passed; dependency/lockfile unchanged | npm-ci-timeline-layers.log, build-timeline-layers-final.log |
+| Architecture | 92 modules / 479 imports / 0 cycles / 0 violations | architecture-timeline-layers.log |
+| Node 26 video and original timeline | 22 passed / 0 failed / 0 skipped | timeline-layers-focused-final.tap |
+| Node 22.23.5 same focused suites | 22 passed / 0 failed / 0 skipped | node22-timeline-layers.tap |
+| Node 26 full npm test | 609 total / 595 passed / 1 failed / 13 original skips / 0 cancelled | full-timeline-layers.log |
+
+The new mouse regression first failed because a vertical drag left track 0
+unchanged (timeline-layers-red.tap). It now verifies real layer changes, visible
+upper-video ordering, target-track collision bounds, spacing, unchanged source
+cuts, whole-gesture undo/redo and save/reload. The first implementation check
+needed the preview scrolled into view before hit-testing it. The first combined
+focused run also exposed three old tests whose pointer-distance calculation
+assumed content duration equalled ruler duration; their coordinates now use the
+actual visible ruler range. The existing numeric/source/speed assertions and
+original timeouts remain unchanged. Both intermediate failures are retained.
+
+The full run is not a pass: the existing two-slide HTML export test received HTTP
+400 during PNG capture, with Page.captureScreenshot / Unable to capture screenshot.
+This is the previously retained A28 symptom; its root cause and relation to host
+conditions remain unestablished. No production export code changed, no retry was
+used to replace the failure, and no assertion/timeout/skip was relaxed. The raw
+full-run error is retained. That existing test unconditionally removes its
+transient fixture in finally, so this receipt does not claim its runtime directory
+was preserved or reconstructed.
+
+A separate real DSH project, 图层与时间间距验收, saved a lower 0-2s clip and
+an upper 3-5s clip, preserving both two-second source cuts and a one-second gap.
+A temporary overlap verified that the upper row's source time 4.5s covers the
+lower source time 1.5s. Reopening retained tracks and timing. The five-second
+1280x720/24fps audio/video export completed; its QA black segment is exactly the
+intentional 2-3s gap. Black and static/frozen warnings are retained, with no human
+content approval claimed. All previously saved video/design projects and both
+pre-existing unsaved browser drafts compare unchanged. Evidence and screenshot:
+artifacts/architecture/video-workspace/live-layers-receipt.json and
+artifacts/architecture/video-workspace/dsh-timeline-layers.jpg.
+
+The real-browser drag relay timed out while the pointer was still held. A DOM
+read confirmed the layer change, and a separate click released the pointer before
+continuing; it was not blindly replayed. The native Playwright gestures completed
+in the focused suites. The locally installed DSH Web-profile package still points
+to this checkout; no Qt, server, merge or release operation was performed.
+
+The user also supplied an OpenMotion concept image asking about people/agent
+collaboration. Current tools can update saved video-project revisions and reject
+conflicts. A time-range comment thread, the pictured Review conversation and a
+comment-to-agent-edit workflow are not implemented. Timeline clip thumbnails and
+audio waveforms are also absent. Neither this follow-up nor PR #22 claims that
+complete concept experience or shared real-time unsaved-draft collaboration.
+
 ## Retained failures and diagnostic limits
 
 - **A28, unresolved:** first closing Node 22 failed two-slide captureScreenshot without a format label;

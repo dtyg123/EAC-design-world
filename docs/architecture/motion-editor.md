@@ -56,7 +56,12 @@ Move clips and trim their edges; use the playhead to scrub and split the selecte
 clip. Click or drag the time ruler, or drag the red playhead, to preview the chosen
 picture. Left/right arrow keys on the ruler step one frame; Home/End seek the ends.
 The last frame remains visible at the end. Numeric and pointer moves snap to a
-free gap on the selected track; trims stop at neighbouring clips. Existing stacked
+free gap on the selected track; trims stop at neighbouring clips. Drag a clip body
+vertically to change tracks, including the empty upper row, or select it and use
+the up/down track buttons. Higher video tracks cover lower pictures, matching the
+existing export order. Drag horizontally to set a gap; the ruler has empty time
+after the last clip and its scale stays fixed through each gesture. Moving keeps
+the source in-point and duration; one undo restores a whole gesture. Existing stacked
 clips appear on separate visible lanes without changing their saved timing.
 Split source offsets respect playback speed. Clip operations support undo
 and redo, and unsaved clips/look/revision are retained per project in the browser

@@ -167,12 +167,13 @@ test('timeline prevents same-track collisions and scrubs actual media from its r
     await duration.fill('3'); observations.numericDuration = Number(await duration.inputValue());
     await duration.fill('1.5');
     const ruler = await page.locator('.timeline-ruler').boundingBox();
-    await page.mouse.click(ruler.x + ruler.width * 0.25, ruler.y + ruler.height / 2);
+    const scale = Number(await page.locator('.timeline-ruler').getAttribute('data-duration'));
+    await page.mouse.click(ruler.x + ruler.width * 0.875 / scale, ruler.y + ruler.height / 2);
     const seconds = page.getByRole('spinbutton', { name: '时间线播放头秒数', exact: true });
     observations.rulerClick = Number(await seconds.inputValue());
-    await page.mouse.move(ruler.x + ruler.width * 0.25, ruler.y + ruler.height / 2);
+    await page.mouse.move(ruler.x + ruler.width * 0.875 / scale, ruler.y + ruler.height / 2);
     await page.mouse.down();
-    await page.mouse.move(ruler.x + ruler.width * 0.75, ruler.y + ruler.height / 2, { steps: 8 });
+    await page.mouse.move(ruler.x + ruler.width * 2.625 / scale, ruler.y + ruler.height / 2, { steps: 8 });
     await page.mouse.up();
     observations.rulerDrag = Number(await seconds.inputValue());
     assert.equal(observations.numericStart, 1.5, 'numeric moves stop at the neighbouring clip');
@@ -192,7 +193,7 @@ test('timeline prevents same-track collisions and scrubs actual media from its r
     const head = await page.locator('.timeline-playhead').boundingBox();
     await page.mouse.move(head.x + head.width / 2, head.y + 8);
     await page.mouse.down();
-    await page.mouse.move(ruler.x + ruler.width * 0.125, head.y + 8, { steps: 8 });
+    await page.mouse.move(ruler.x + ruler.width * 0.4375 / scale, head.y + 8, { steps: 8 });
     await page.mouse.up();
     assert.ok(Math.abs(Number(await seconds.inputValue()) - 0.4375) <= 1 / 12, 'the visible playhead itself can be dragged');
     await page.waitForFunction(() => {
@@ -233,6 +234,93 @@ test('timeline prevents same-track collisions and scrubs actual media from its r
       await writeFile(join(evidence, `interaction-failed-${Date.now()}.json`), JSON.stringify({ directory, observations }, null, 2));
       await page?.screenshot({ path: join(evidence, `interaction-failed-${Date.now()}.png`), fullPage: true }).catch(() => {});
       console.error(`Retained timeline interaction fixture: ${directory}`);
+    }
+    await browser?.close(); await app.close(); await engine.close();
+    if (passed) await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test('timeline dragging changes layers and leaves adjustable gaps without changing source cuts', { timeout: 60000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'eac-timeline-layers-'));
+  const engine = await createEngine({ dataDir: directory });
+  const app = await startServer({ engine, port: 0 });
+  let browser, page, passed = false;
+  try {
+    const path = join(directory, 'source.mp4'); fixture(path);
+    const project = await engine.handle('project_create', { title: 'Layers and spacing', width: 160, height: 90, fps: 12 });
+    const imported = await engine.handle('asset_import', { projectId: project.id, path });
+    const seeded = await engine.handle('timeline_update', { projectId: project.id, revision: imported.revision, clips: [
+      { id: 'first', assetId: imported.assets[0].id, start: 0, duration: 1.5, sourceIn: 0, track: 0 },
+      { id: 'second', assetId: imported.assets[0].id, start: 1.5, duration: 1.5, sourceIn: 1.5, track: 0 },
+    ] });
+    browser = await chromium.launch(browserLaunchOptions(chromium));
+    page = await browser.newPage({ viewport: { width: 1600, height: 1150 } });
+    await page.goto(`${app.url}/?view=design&panel=video`);
+    const start = page.getByRole('spinbutton', { name: '片段 2 开始 / 秒', exact: true });
+    const track = page.getByRole('spinbutton', { name: '片段 2 轨道序号', exact: true });
+    const sourceIn = page.getByRole('spinbutton', { name: '片段 2 素材入点 / 秒', exact: true });
+    const duration = page.getByRole('spinbutton', { name: '片段 2 保留时长 / 秒', exact: true });
+    const block = () => page.locator('.timeline-block').filter({ has: page.getByRole('separator', { name: '裁剪片段 2 开头', exact: true }) });
+    await block().waitFor();
+    let box = await block().boundingBox();
+    const surface = await page.locator('.timeline-surface').boundingBox();
+    // The empty upper row must be a real drop target, even when both clips start on one track.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, surface.y + 64, { steps: 8 });
+    await page.mouse.up();
+    assert.equal(Number(await track.inputValue()), 1, 'dragging up creates a separate upper video layer');
+    assert.equal(Number(await start.inputValue()), 1.5, 'a vertical move preserves the timeline position');
+    await start.fill('0');
+    await page.getByRole('spinbutton', { name: '时间线播放头秒数', exact: true }).fill('0.5');
+    await page.waitForFunction(() => {
+      const videos = [...document.querySelectorAll('.timeline-preview video')];
+      return videos.length === 2 && videos.every(video => video.readyState >= 2 && !video.seeking);
+    });
+    await page.locator('.timeline-preview-stage').scrollIntoViewIfNeeded();
+    const preview = await page.locator('.timeline-preview-stage').evaluate(stage => {
+      const r = stage.getBoundingClientRect();
+      return document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).find(element => element.tagName === 'VIDEO')?.currentTime;
+    });
+    assert.ok(Math.abs(preview - 2) < 0.1, `the upper visible track covers the lower picture (source time ${preview})`);
+    const upper = await block().boundingBox();
+    const lower = await page.locator('.timeline-block').filter({ has: page.getByRole('separator', { name: '裁剪片段 1 开头', exact: true }) }).boundingBox();
+    assert.ok(upper.y < lower.y, 'the visually higher row is the composited upper layer');
+    await page.getByRole('button', { name: '下移一轨', exact: true }).click();
+    assert.equal(Number(await track.inputValue()), 0);
+    assert.equal(Number(await start.inputValue()), 1.5, 'moving to an occupied track respects its neighbour');
+    await page.getByRole('button', { name: '撤销剪辑', exact: true }).click();
+    assert.equal(Number(await track.inputValue()), 1);
+    await page.getByRole('button', { name: '重做剪辑', exact: true }).click();
+    assert.equal(Number(await track.inputValue()), 0);
+    await page.locator('.timeline-ruler').scrollIntoViewIfNeeded();
+    box = await block().boundingBox();
+    const ruler = await page.locator('.timeline-ruler').boundingBox();
+    const before = Number(await start.inputValue());
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + ruler.width * 0.1, box.y + box.height / 2, { steps: 8 });
+    await page.mouse.up();
+    const spaced = Number(await start.inputValue());
+    assert.ok(spaced > before + 0.2, 'the last clip can move into the visible empty time after it');
+    assert.equal(Number(await sourceIn.inputValue()), 1.5);
+    assert.equal(Number(await duration.inputValue()), 1.5);
+    await page.getByRole('button', { name: '撤销剪辑', exact: true }).click();
+    assert.equal(Number(await start.inputValue()), before, 'one undo restores the whole multi-step gesture');
+    await page.getByRole('button', { name: '重做剪辑', exact: true }).click();
+    assert.equal(Number(await start.inputValue()), spaced);
+    await page.getByRole('button', { name: '保存编排', exact: true }).click();
+    await page.waitForFunction(revision => [...document.querySelectorAll('[role=status]')].some(node => node.textContent === `已保存 · 修订 ${revision}`), seeded.revision + 1);
+    await page.reload();
+    assert.equal(Number(await start.inputValue()), spaced, 'saved spacing survives a reload');
+    assert.equal(Number(await track.inputValue()), 0);
+    passed = true;
+  } finally {
+    if (!passed) {
+      const evidence = 'artifacts/architecture/video-workspace';
+      await mkdir(evidence, { recursive: true });
+      await page?.screenshot({ path: join(evidence, `layers-failed-${Date.now()}.png`), fullPage: true }).catch(() => {});
+      console.error(`Retained timeline layers fixture: ${directory}`);
     }
     await browser?.close(); await app.close(); await engine.close();
     if (passed) await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

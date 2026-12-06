@@ -90,6 +90,8 @@ export default function TimelineEditor({ project, onSave, busy, presets = [], on
   const draftKey = `eac:timeline-draft:${project.id}`;
   const [restored] = useState(() => readTimelineDraft(draftKey));
   const [clips, setClipState] = useState(() => structuredClone(restored?.clips || project.clips || []));
+  const [visibleTracks, setVisibleTracks] = useState(() => [...new Set(clips.map(clip => Number(clip.track || 0)))]);
+  const [timelineEnd, setTimelineEnd] = useState(() => Math.max(5, Math.ceil(Math.max(0, ...clips.map(clip => clip.start + clip.duration)) * 1.25)));
   const [look, setLook] = useState(() => structuredClone(restored ? restored.look : project.look ?? null));
   const [baseRevision, setBaseRevision] = useState(restored?.revision ?? project.revision);
   const [dirty, setDirty] = useState(Boolean(restored));
@@ -136,7 +138,10 @@ export default function TimelineEditor({ project, onSave, busy, presets = [], on
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
-  const update = (index, key, value) => { setDirty(true); setClips(rows => rows.map((row, current) => current === index ? editTimelineClip(rows, index, { [key]: value }) : row)); };
+  const update = (index, key, value) => {
+    if (key === 'track') setVisibleTracks(tracks => [...new Set([...tracks, value])]);
+    setDirty(true); setClips(rows => rows.map((row, current) => current === index ? editTimelineClip(rows, index, { [key]: value }) : row));
+  };
   const updateGrading = (index, grading) => {
     setDirty(true);
     setClips(rows => rows.map((row, current) => {
@@ -166,18 +171,29 @@ export default function TimelineEditor({ project, onSave, busy, presets = [], on
     }));
   };
   const total = Math.max(1, ...clips.map(clip => Number(clip.start) + Number(clip.duration)));
-  const lanes = timelineLanes(clips);
+  const displayDuration = drag?.total ?? Math.max(total, timelineEnd);
+  const trackIds = [...new Set([0, ...visibleTracks, ...clips.map(clip => Number(clip.track || 0))])];
+  const nextTrack = Math.max(...trackIds) + 1;
+  if (nextTrack <= 100) trackIds.push(nextTrack);
+  const clipLanes = timelineLanes(clips);
+  const lanes = trackIds.flatMap(track => {
+    const rows = clipLanes.filter(lane => lane.track === track);
+    return rows.length ? rows : [{ track, lane: 0, items: [] }];
+  }).sort((a, b) => Number(a.items.length > 0 && a.items.every(({ clip }) => clip.kind === 'audio')) - Number(b.items.length > 0 && b.items.every(({ clip }) => clip.kind === 'audio')) || b.track - a.track || a.lane - b.lane);
+  // Freeze row positions and the time scale until release so moving a clip cannot move its own drop target.
+  const displayedLanes = (drag?.lanes ?? lanes).map(slot => ({ ...slot, items: lanes.find(row => row.track === slot.track && row.lane === slot.lane)?.items || [] }));
+  useEffect(() => { if (!drag) setTimelineEnd(end => total > end ? Math.max(total + 2, Math.ceil(total * 1.25)) : end); }, [total, drag]);
   useEffect(() => { setSeconds(value => Math.min(value, total)); }, [total]);
   const seekPointer = event => {
     const active = scrub.current;
     if (!active || busy || active.pointerId !== event.pointerId) return;
-    setSeconds(Math.max(0, Math.min(active.total, (event.clientX - active.left) / active.width * active.total)));
+    setSeconds(Math.max(0, Math.min(active.end, (event.clientX - active.left) / active.width * active.total)));
   };
   const beginScrub = event => {
     if (busy || event.button !== 0) return;
     event.preventDefault(); event.stopPropagation(); setPlaying(false);
     const { left, width } = surface.current.querySelector('.timeline-ruler').getBoundingClientRect();
-    scrub.current = { left, width, total, pointerId: event.pointerId, node: event.currentTarget };
+    scrub.current = { left, width, total: displayDuration, end: total, pointerId: event.pointerId, node: event.currentTarget };
     event.currentTarget.setPointerCapture(event.pointerId);
     seekPointer(event);
   };
@@ -208,12 +224,11 @@ export default function TimelineEditor({ project, onSave, busy, presets = [], on
     try { setClips(splitTimelineClip(clips, selected, seconds, crypto.randomUUID())); setDirty(true); setError(''); }
     catch (failure) { setError(failure.message); }
   };
-  // Dragging a clip moves it in time; dragging its edges trims it. Both keep the clip inside
-  // [0, timeline] and honour the existing numeric fields, which stay authoritative for saving.
+  // Clip bodies move in time and between tracks; edges only trim the source cut.
   const beginDrag = (event, index, mode) => {
     event.preventDefault();
     event.stopPropagation();
-    if (busy) return;
+    if (busy || event.button !== 0) return;
     const track = event.currentTarget.closest('.timeline-track > div');
     if (!track) return;
     const width = track.getBoundingClientRect().width;
@@ -225,25 +240,30 @@ export default function TimelineEditor({ project, onSave, busy, presets = [], on
     // Every gesture is computed from the values captured here, never from the row currently in
     // state: `continueDrag` runs once per pointer move, so reading the live row would apply each
     // step on top of the previous one and compound the edit.
-    setDrag({ index, mode, clips, x: event.clientX, width, total,
+    const targets = [...surface.current.querySelectorAll('.timeline-track')].map(node => {
+      const { top, bottom } = node.getBoundingClientRect();
+      return { top, bottom, track: Number(node.dataset.track) };
+    });
+    setDrag({ index, mode, clips, lanes, targets, pointerId: event.pointerId, x: event.clientX, y: event.clientY, width, total: displayDuration,
       start: Number(clip.start), duration: Number(clip.duration),
       sourceIn: Number(clip.sourceIn || 0), speed: Number(clip.speed || 1), sourceLimit: sourceLimitFor(clip, project.assets) });
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    surface.current.setPointerCapture(event.pointerId);
   };
   const continueDrag = event => {
-    if (!drag || busy) return;
+    if (!drag || busy || event.pointerId !== drag.pointerId) return;
     // The timeline length is frozen at the gesture start: it is derived from the clips being
     // edited, so reading it live would rescale the px→seconds mapping under the cursor and make
     // the same pixel movement speed up as the clip grows.
     const secondsPerPixel = drag.total / drag.width;
     const delta = (event.clientX - drag.x) * secondsPerPixel;
-    if (Math.abs(event.clientX - drag.x) < 2) return;
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 2) return;
     setDirty(true);
     setClips(rows => rows.map((row, index) => {
       if (index !== drag.index) return row;
       let next = { ...row };
       if (drag.mode === 'move') {
-        next = editTimelineClip(drag.clips, index, { start: Math.max(0, Math.round((drag.start + delta) * 100) / 100) });
+        const track = drag.targets.find(target => event.clientY >= target.top && event.clientY < target.bottom)?.track ?? Number(drag.clips[index].track || 0);
+        next = editTimelineClip(drag.clips, index, { track, start: Math.max(0, Math.round((drag.start + delta) * 100) / 100) });
       } else if (drag.mode === 'trim-start') {
         // Trimming the head converts timeline seconds to source seconds at the captured speed, so the same
         // footage stays under the cursor instead of sliding. It can only move right into the
@@ -261,7 +281,9 @@ export default function TimelineEditor({ project, onSave, busy, presets = [], on
     dragged.current = true;
   };
   const endDrag = event => {
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    if (surface.current.hasPointerCapture(event.pointerId)) surface.current.releasePointerCapture(event.pointerId);
+    setVisibleTracks(tracks => [...new Set([...tracks, ...currentClips.current.map(clip => Number(clip.track || 0))])]);
     setDrag(null);
   };
   const add = event => {
@@ -312,11 +334,12 @@ export default function TimelineEditor({ project, onSave, busy, presets = [], on
       <span className="muted">片段未单独调色时沿用项目 look</span>
     </div>}
     {project.revision !== baseRevision && dirty && <p className="inline-error" role="alert">项目已被其他操作更新。当前未保存编排仍保留。<button className="button secondary" disabled={busy} onClick={() => setDiscard(true)}>重载已保存编排</button></p>}
-    <div className="timeline-surface" ref={surface} onPointerMove={seekPointer} onPointerUp={endScrub} onPointerCancel={endScrub}>
-    <div className="timeline-ruler" role="slider" aria-label="时间线播放头" aria-valuemin={0} aria-valuemax={total} aria-valuenow={seconds} aria-valuetext={`${seconds.toFixed(2)} 秒`} aria-disabled={Boolean(busy)} tabIndex={busy ? -1 : 0} onKeyDown={seekKey} onPointerDown={beginScrub}>
-      {Array.from({ length: 9 }, (_, index) => <span key={index} style={{ left: `${index / 8 * 100}%` }}>{Number((total * index / 8).toFixed(2))}s</span>)}
+    <div className="timeline-layer-controls"><span className="muted">左右拖动调整时间与间隔，上下拖动换轨；上方视频轨道覆盖下方画面。</span><div className="button-row"><button className="button secondary" disabled={busy || selected === null || Number(clips[selected]?.track || 0) >= 100} onClick={() => update(selected, 'track', Number(clips[selected].track || 0) + 1)}>上移一轨</button><button className="button secondary" disabled={busy || selected === null || Number(clips[selected]?.track || 0) <= 0} onClick={() => update(selected, 'track', Number(clips[selected].track || 0) - 1)}>下移一轨</button></div></div>
+    <div className="timeline-surface" ref={surface} onPointerMove={event => { continueDrag(event); seekPointer(event); }} onPointerUp={event => { endDrag(event); endScrub(event); }} onPointerCancel={event => { endDrag(event); endScrub(event); }}>
+    <div className="timeline-ruler" data-duration={displayDuration} role="slider" aria-label="时间线播放头" aria-valuemin={0} aria-valuemax={total} aria-valuenow={seconds} aria-valuetext={`${seconds.toFixed(2)} 秒`} aria-disabled={Boolean(busy)} tabIndex={busy ? -1 : 0} onKeyDown={seekKey} onPointerDown={beginScrub}>
+      {Array.from({ length: 9 }, (_, index) => <span key={index} style={{ left: `${index / 8 * 100}%` }}>{Number((displayDuration * index / 8).toFixed(2))}s</span>)}
     </div>
-    <div className="timeline-tracks">{lanes.map(({ track, lane, items }) => <div key={`${track}:${lane}`} className={`timeline-track ${items.every(({ clip }) => clip.kind === 'audio') ? 'timeline-audio' : 'timeline-video'}`}><span>{items.every(({ clip }) => clip.kind === 'audio') ? '音频' : '视频'} {track + 1}{lane > 0 ? ` · ${lane + 1}` : ''}</span><div onPointerDown={event => { if (event.target === event.currentTarget) beginScrub(event); }} onPointerMove={continueDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>{items.map(({ clip, index }) => <button key={clip.id || index} disabled={busy} className={`timeline-block ${selected === index ? 'selected' : ''} ${drag?.index === index ? 'dragging' : ''}`} title={`${clip.path?.split(/[\\/]/).pop()} ${clip.start}s / ${clip.duration}s${clip.grading?.preset ? ` · ${clip.grading.preset}` : ''}（拖动移动，拖两端裁剪）`} style={{ left: `${Number(clip.start) / total * 100}%`, width: `${Number(clip.duration) / total * 100}%` }}
+    <div className="timeline-tracks">{displayedLanes.map(({ track, lane, items }) => <div key={`${track}:${lane}`} data-track={track} className={`timeline-track ${items.length && items.every(({ clip }) => clip.kind === 'audio') ? 'timeline-audio' : 'timeline-video'} ${items.length ? '' : 'timeline-empty-track'}`}><span>{items.length ? items.every(({ clip }) => clip.kind === 'audio') ? '音频' : '视频' : '＋ 图层'} {track + 1}{lane > 0 ? ` · ${lane + 1}` : ''}</span><div onPointerDown={event => { if (event.target === event.currentTarget) beginScrub(event); }}>{items.map(({ clip, index }) => <button key={clip.id || index} disabled={busy} className={`timeline-block ${selected === index ? 'selected' : ''} ${drag?.index === index ? 'dragging' : ''}`} title={`${clip.path?.split(/[\\/]/).pop()} ${clip.start}s / ${clip.duration}s${clip.grading?.preset ? ` · ${clip.grading.preset}` : ''}（左右移动，上下换轨，拖两端裁剪）`} style={{ left: `${Number(clip.start) / displayDuration * 100}%`, width: `${Number(clip.duration) / displayDuration * 100}%` }}
       onPointerDown={event => beginDrag(event, index, 'move')}
       onClick={() => { if (dragged.current) return; setSelected(index); document.getElementById(`clip-${index}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }}>
       <span className="timeline-handle timeline-handle-start" role="separator" aria-label={`裁剪片段 ${index + 1} 开头`} aria-orientation="vertical"
@@ -325,7 +348,7 @@ export default function TimelineEditor({ project, onSave, busy, presets = [], on
       <span className="timeline-handle timeline-handle-end" role="separator" aria-label={`裁剪片段 ${index + 1} 结尾`} aria-orientation="vertical"
         onPointerDown={event => beginDrag(event, index, 'trim-end')} />
     </button>)}</div></div>)}</div>
-    <div className="timeline-playhead-rail"><span className="timeline-playhead" aria-hidden="true" style={{ left: `${seconds / total * 100}%` }} onPointerDown={beginScrub} /></div>
+    <div className="timeline-playhead-rail"><span className="timeline-playhead" aria-hidden="true" style={{ left: `${seconds / displayDuration * 100}%` }} onPointerDown={beginScrub} /></div>
     </div>
     <label className="timeline-add">添加项目素材<select aria-label="添加时间线素材" defaultValue="" disabled={busy} onChange={add}><option value="">选择素材…</option>{project.assets.map(asset => <option key={asset.id} value={asset.id}>{asset.name || asset.path.split(/[\\/]/).pop()} · {asset.kind}</option>)}</select></label>
     <div className="timeline-clip-list">{clips.map((clip, index) => <article key={clip.id || index} id={`clip-${index}`} className="timeline-clip-editor"><header><strong>{String(index + 1).padStart(2, '0')} · {clip.path?.split(/[\\/]/).pop()}</strong><button className="icon-button" aria-label={`删除片段 ${index + 1}`} disabled={busy} onClick={() => { setClips(rows => rows.filter((_, current) => current !== index)); setDirty(true); }}><Trash2 size={15} /></button></header><div className="timeline-fields">{[['start', '开始 / 秒', 0, 3600], ['sourceIn', '素材入点 / 秒', 0, 3600], ['duration', '保留时长 / 秒', 0.01, 3600], ['speed', '变速倍数', 0.25, 4], ['volume', '音量倍数', 0, 4], ['track', '轨道序号', 0, 100]].map(([key, label, min, max]) => <label key={key}>{label}<input type="number" aria-label={`片段 ${index + 1} ${label}`} min={min} max={max} step={key === 'track' ? 1 : 0.05} disabled={busy} value={clip[key] ?? (key === 'volume' || key === 'speed' ? 1 : 0)} onChange={event => update(index, key, Number(event.target.value))} /></label>)}</div>
