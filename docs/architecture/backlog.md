@@ -44,6 +44,8 @@ the old implementation has gone, checks pass, and the result is independently re
 
 | A36 | P1 / implemented and verified; evidence in progress.md | Complete the pictured time-range comments, Review conversation, agent proposals and source timeline media | Independent review revisions in existing Store; shared timeline validator and native/HTTP/MCP tool; explicit preview/accept/reject/undo, stale/draft guards and real queued thumbnails/waveforms; ADR-022. External connected-agent workflow, no upstream code/runtime or realtime unsaved-draft claims |
 
+| A37 | P1 / implemented; verification in progress.md | Independent image generation candidates and adoption preserving original timing/animation | Existing queue and project-owned job results; configurable Images-compatible service, staged raster validation, native/HTTP/MCP list/read, explicit preview/add/replace with normal draft undo/save; no reference-conditioned editing or video-model parity; ADR-023 |
+
 ## Requires confirmation
 
 The proposed A22 human-selection-wins behavior needs a product decision because it

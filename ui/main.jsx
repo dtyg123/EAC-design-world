@@ -35,13 +35,14 @@ const productionCapabilities = new Set(['ffmpeg', 'browser', 'desktop', 'voice',
 const embeddedInHost = window.parent !== window;
 if (embeddedInHost) document.documentElement.setAttribute('data-embedded', '');
 const editableSettings = settings => ({ outputRoot: settings.outputRoot || '', ttsVoice: settings.ttsVoice || '', quality: settings.quality || 'draft',
-  jianyingDraftRoot: settings.jianyingDraftRoot || '' });
+  jianyingDraftRoot: settings.jianyingDraftRoot || '', imageApiBase: settings.imageApiBase || '', imageModel: settings.imageModel || '' });
 // Provider credentials are write-only: the API returns only *Configured booleans, never key values.
 // An untouched secret is omitted from the save body so the stored value stays exactly as it is.
 const secretSettings = [
   ['pexelsApiKey', 'Pexels API Key', 'pexels.com/api 免费注册'],
   ['pixabayApiKey', 'Pixabay API Key', 'pixabay.com/api/docs 免费注册'],
   ['jamendoClientId', 'Jamendo Client ID', 'devportal.jamendo.com 免费注册（CC 配乐）'],
+  ['imageApiKey', '图像 API Key', '填写图像服务密钥'],
 ];
 const secretConfigured = (settings, key) => Boolean(settings?.[`${key}Configured`]);
 const pickerIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
@@ -333,6 +334,9 @@ function SettingsView({ settings, capabilities, onSave, busy, connected }) {
         <div className="form-row"><SecretField settingKey="jamendoClientId" label="Jamendo Client ID" hint="devportal.jamendo.com 免费注册（CC 配乐）" configured={secretConfigured(settings, 'jamendoClientId')}
           value={secrets.jamendoClientId} cleared={cleared.has('jamendoClientId')} disabled={busy === 'settings'} onChange={value => setSecret('jamendoClientId', value)} onClear={() => clearSecret('jamendoClientId')} />
           <label>剪映草稿目录<input value={draft.jianyingDraftRoot || ''} placeholder="留空自动检测 JianyingPro 草稿目录" onChange={event => set('jianyingDraftRoot', event.target.value)} /></label></div>
+        <div className="section-heading small"><FileImage size={16} /><div><h3>图像生成服务</h3><p>支持 OpenAI Images 兼容接口；按服务实际用量计费，本机服务可不填密钥</p></div></div>
+        <div className="form-row"><label>图像 API 地址<input aria-label="图像 API 地址" value={draft.imageApiBase} placeholder="https://api.example.com/v1" onChange={event => set('imageApiBase', event.target.value)} /></label><label>图像模型<input aria-label="图像模型" value={draft.imageModel} placeholder="填写服务支持的模型 ID" onChange={event => set('imageModel', event.target.value)} /></label></div>
+        <SecretField settingKey="imageApiKey" label="图像 API Key" hint="填写图像服务密钥" configured={secretConfigured(settings, 'imageApiKey')} value={secrets.imageApiKey} cleared={cleared.has('imageApiKey')} disabled={Boolean(busy)} onChange={value => setSecret('imageApiKey', value)} onClear={() => clearSecret('imageApiKey')} />
         <div className="settings-actions"><span className="muted">{dirty ? '有未保存的更改' : '配置与服务保持同步'}</span><Button icon={Check} variant="primary" busy={busy} disabled={!connected || !dirty} type="submit">保存设置</Button></div>
       </form>}
       {section === 'capabilities' && <div className="settings-capabilities">
@@ -576,7 +580,7 @@ function FileRow({ path, name, onPreview }) {
 
 function App() {
   const picker = pickerPage;
-  const [view, setView] = useState(picker ? 'templates' : maintenancePage ? 'maintenance' : pickerQuery.get('view') === 'workflow' ? 'workflow' : pickerQuery.get('view') === 'audio' ? 'audio' : 'studio');
+  const [view, setView] = useState(picker ? 'templates' : maintenancePage ? 'maintenance' : pickerQuery.get('view') === 'workflow' ? 'workflow' : pickerQuery.get('view') === 'audio' ? 'audio' : pickerQuery.get('view') === 'settings' ? 'settings' : 'studio');
   const [data, setData] = useState({ projects: [], jobs: [], templates: [], settings: {}, capabilities: [], gradingPresets: [] });
   const [library, setLibrary] = useState({ templates: [], designSystems: [] });
   const [connected, setConnected] = useState(false);

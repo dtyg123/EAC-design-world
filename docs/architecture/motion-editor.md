@@ -29,11 +29,50 @@ The user-requested comment/proposal loop is independently implemented here.
 | Projects, revisions and reuse | Existing video Store/history and separate immutable design artifacts; old versions/drafts remain available. Motion MP4 can become video media without flattening its editable source project. |
 | Reference-led shot planning | Existing production board, material analysis, shot/script plan, human confirmation, timeline assembly, review sheets and QA. No automatic arbitrary-reference reconstruction guarantee. |
 | Templates and design references | Existing EAC catalog/adapters and licensed optional sources stay independent. No OpenMotion templates, source library, Motion.md collection or media was imported. |
-| Image/video generation and candidates | External connected agents may generate files and import them through EAC's existing media contract. There is no new built-in cloud provider gateway, candidate-management UI or one-click image-revision equivalence. |
+| Image/video generation and candidates | Built-in configurable image-generation requests, persisted candidate batches, preview, add/replace, draft undo and immutable save. Replacement preserves timing/animation and layer properties. Uses OpenAI Images-compatible services; cloud provider acceptance requires configured credentials. Reference-image editing and video generation remain unimplemented. |
 | Music, voice and captions | Existing local compose/voice/transcription/caption paths are reused with real capability errors. Third-party provider/model parity is not implemented; optional ASR still needs its model. |
 | Additional design scenes | Existing website/deck/document/image artifacts retain their source editing, preview and export. Specialized upstream scene protocols and bundle formats are not imported. |
 | Multi-agent shared projects | Existing local service identity and revision conflict checks remain. Comments persist independently; unsaved drafts, live cursors and remote team editing are not synchronized. |
 | Publishing, brand memory and feedback | Existing file/MP4/NLE handoff stays available. Social connectors/scheduling, team RAG and performance-data feedback are not part of this implementation. |
+## Generated image candidates
+
+Open the **图像候选** panel in a motion project. Configure an OpenAI Images-compatible
+API base URL, model ID and write-only key in Settings (a loopback HTTP provider may
+omit the key). A generation request uses the existing `image-generate` queue job,
+with `params={prompt,count,size}`: 1–4 images; `1024x1024`, `1536x1024` or
+`1024x1536`. The request calls `/images/generations` relative to the configured base.
+Provider availability indicates configuration, not a successful remote-model check;
+unsupported models/sizes and quota/network errors stay visible on the failed job.
+
+Each batch remains attached to its design-project job. Preview, add as a new layer,
+or replace the selected unlocked image. Replacement changes only `src`: layer ID,
+name/order, timing, geometry, transforms, opacity, visibility and keyframes stay
+unchanged. Adoption uses the normal local draft/undo history; explicit Save creates
+an immutable revision with the existing conflict check. Generation and candidate
+preview never change an artifact or an unsaved draft. This is text-to-image plus
+candidate adoption; reference-image-conditioned editing and video generation are
+not implemented by this adapter.
+
+`motion_images` is shared by native, HTTP and MCP transports: `list` returns the
+provider configuration status and project-owned generation jobs, while `read`
+requires a candidate ID belonging to a completed job in that same project and
+returns an embedded raster `src`. HTTP reads use
+`/api/design/projects/:projectId/images[/:candidateId]`; generation/cancellation
+use the existing jobs endpoints. UI reads these APIs rather than owning persisted
+candidate records or writing design files.
+
+The engine snapshots service settings when a job starts. Changes to endpoint or
+model before execution fail the queued request instead of silently changing its
+destination. Secrets stay in settings, never in job parameters, provider errors,
+project files or public state. Provider error bodies are not exposed. Downloads do
+not forward the generation authorization header, and redirects are rejected.
+Responses have a bounded deadline/size; candidates must be actual PNG/JPEG/WebP
+images, at most 3 MB each and 16 million pixels, probed and decoded with the shared
+cancellable media runner before an entire batch is published. Invalid or cancelled
+in-progress batches remove their private stage. Adoption checks the saved content
+hash, and normal motion-document image limits remain in force. Candidate files
+remain under the configured output tree; changing/removing that tree may require
+regeneration, while saved revisions retain their embedded images.
 ## Open and edit
 
 - In DSH's **left navigation**, beside Plugins and Automations, choose

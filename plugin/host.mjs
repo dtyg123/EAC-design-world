@@ -12,7 +12,7 @@ export const name = 'eac-design-world';
 export const version = VERSION;
 export const inject = ['tools', 'systemPrompt'];
 
-const reads = new Set(['status', 'project_get', 'job_status', 'template_read', 'library_read', 'library_list', 'library', 'design_state', 'composer_get']);
+const reads = new Set(['status', 'project_get', 'job_status', 'template_read', 'library_read', 'library_list', 'library', 'design_state', 'motion_images', 'composer_get']);
 
 async function assertPortAvailable(port) {
   await new Promise((accept, reject) => {
@@ -50,6 +50,12 @@ export function createRemoteEngine(url, request = fetch) {
         if (args.action === 'save') return call(motion, { method: 'POST', args });
         if (args.action === 'read') return call(`${motion}/${encodeURIComponent(args.artifactId ?? '')}${args.revision === undefined ? '' : `?revision=${encodeURIComponent(args.revision)}`}`);
         throw new Error('action 必须为 read 或 save');
+      }
+      if (name === 'motion_images') {
+        const images = `/api/design/projects/${encodeURIComponent(args.projectId ?? '')}/images`;
+        if (args.action === 'list') return call(images);
+        if (args.action === 'read') return call(`${images}/${encodeURIComponent(args.candidateId ?? '')}`);
+        throw new Error('action 必须为 list 或 read');
       }
       const routes = {
         status: ['/api/state', 'GET'],

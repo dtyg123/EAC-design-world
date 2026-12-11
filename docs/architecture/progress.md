@@ -11,7 +11,7 @@ Windows: Node 26.7.0, npm 11.19.0, Python 3.12; FFmpeg/FFprobe
 
 - [Canonical implementations](canonical-implementations.md): what callers reuse.
 - [System map](system-map.md): ownership and dependency rules; [audit inventory](audit-inventory.md): B01–B22.
-- [Decisions](decisions.md): ADR-001–022 and rejected alternatives; [backlog](backlog.md): A01–A36 status/next steps.
+- [Decisions](decisions.md): ADR-001–023 and rejected alternatives; [backlog](backlog.md): A01–A37 status/next steps.
 - [Before/after](before-after.md): observable changes; [Agent trials](agent-trials.md): three fresh plans/four rejection probes.
 
 A15 checked `c05937c` plus caller/test edits later committed as `830003b`; only docs changed afterward.
@@ -584,7 +584,7 @@ retained; no timeout, production retry or platform skip was added.
 | Architecture | 96 modules / 492 imports / 0 cycles / 0 violations | architecture-review-verified.log |
 | Final engine/review/video/export/production/plugin/MCP/architecture suites | 91 passed / 0 failed / 0 skipped | review-focused-verified.tap |
 | Completed Node 26.7.0 npm test before final whitespace and added undo-protection assertions | 615 total / 602 passed / 0 failed / 13 existing skips / 0 cancelled | full-review-final.log |
-| Current Node 26 regression coverage, resumed after two workspace restarts | All 615 unique cases covered: 601 pass / 1 fail / 13 existing skips; this is a union of interrupted/completed runs, not a full regression pass | review-regression-coverage.json and its listed raw logs |
+| Review-only Node 26 coverage, resumed after two workspace restarts | All 615 unique cases covered: 601 pass / 1 fail / 13 existing skips; this is a union of interrupted/completed runs, not a full regression pass | review-regression-coverage.json and its listed raw logs |
 | Current Node 22.19.0 review/video/export/engine/plugin/MCP | 63 passed / 0 failed / 0 skipped | node22-review-resumed-final.tap |
 
 The final full run was externally interrupted after 579 case results. The first
@@ -632,6 +632,80 @@ live evidence and the separately saved draft values are retained. New runtime
 identities are in review-runtime-restored.json. Native Qt, external cloud providers,
 OpenMotion-format compatibility and historical A28/A29/A32 remain unverified or
 outside this change; a later passing capture is not a fix for the earlier failure.
+## Image candidates and explicit adoption (2026-12-11)
+
+Implemented the next public feature loop independently: configured image generation,
+persisted candidate batches, preview/select, add a new image layer or replace an
+existing image without changing timing/animation. The public reference also describes
+reference-conditioned image editing; this adapter is text-to-image and does not claim
+that capability or video generation. Only the pinned public README/shared-editor
+product descriptions were inspected; a read-only exploration agent checked the
+behavioral evidence, without reading reference implementation code. New temporary
+reference/experiment files were kept outside the checkout and deleted after use.
+Formal logs, receipts and screenshots are retained outside the checkout at
+`C:/Users/Administrator/.local/share/opencode/files/docs/eac-images-20261211/`.
+
+`image-generate` uses the existing Store queue for a motion design project. A
+configured OpenAI Images-compatible service returns a validated batch of real
+rasters (base64 or a downloadable URL); incomplete/invalid/aborted in-progress batches
+remove their private stage. The shared media runner probes/decodes candidates before
+publication. Public native/HTTP/MCP `motion_images` list/read validate project ownership
+and content hashes. Service keys follow the existing write-only settings contract and
+never enter jobs, provider error text, exports or design revisions. Model/endpoint
+changes reject queued stale requests. See ADR-023 and motion-editor.md for limits.
+
+The UI keeps preview independent of the composition. Explicit adoption enters its
+normal draft/undo history; replacement changes only `src` and retains layer name/ID,
+order, timing, geometry, transforms, opacity, visibility/lock and keyframes. Saves
+retain conflict checks and immutable old revisions. Late candidate reads use current
+editor state/locks. A settings link opens the image-provider configuration in another
+page, preserving the motion draft.
+
+The previous remote `be60e4d` run completed: macOS passed; Windows failed one audio
+installation catalog assertion (`tests/audio-templates.test.mjs:90`). The catalog read
+configuration before publication, then reported the subsequently completed operation
+alongside that earlier unavailable result. Snapshotting the operation before that
+async read prevents this combination. A deterministic test gates the configuration
+read/installer, fails the old ordering (`completed` versus expected `running`) and
+passes the fix; all 11 audio tests pass. An initial isolated reproduction failed to
+load its relocated preset and is retained as invalid, not counted as the red proof.
+No timeout, retry, skip or assertion relaxation was introduced. Production final
+configuration verification still calls the real localVoiceConfiguration authority.
+
+| Executed check | Result | Evidence in the external directory above |
+| --- | --- | --- |
+| npm ci / final npm run build | Passed; package/lock unchanged; prior four advisories retained | npm-ci.log, build-settings-link.log |
+| Architecture | 98 modules / 500 imports / 0 cycles / 0 violations | architecture-final.log |
+| Full Node 26.7.0 npm test, including all six new image cases and audio race | 622 total / 609 passed / 0 failed / 13 existing skips / 0 cancelled | full-final.log |
+| Node 22.23.5 image/motion/secrets/engine regression/plugin/MCP/audio suites | 81 passed / 0 failed / 0 skipped | node22-final.tap, node22-version.log |
+| Real Chromium candidate workflow with local HTTP provider | Settings through UI, two decoded candidates, preview without mutation, replacement, undo/redo, draft reload, immutable v2 save and preserved v1/timing/animation; lock and 390px width checks; no page errors | browser-receipt.json, candidate-desktop.png, candidate-mobile.png |
+| Restored actual local runtime, no external provider configured | API 200, honest unavailable state, generation disabled, settings link opens correctly; all API observations read-only | live-after-receipt.json, live-ui-receipt.json, live-unconfigured-desktop.png |
+
+The first expanded focused run exposed an exact settings-key inventory needing the
+three new public fields (115 pass / 1 fail); the assertion remains exact after its
+contract update. The first complete new-feature run then exposed a real settings
+link routing gap (608 pass / 1 fail / 13 skips), also reproduced on Node 22. The
+initial route now recognizes `?view=settings`. That newly changed route was built
+and exercised before the successful final runs. All raw failed results are retained.
+The earlier Review-only cancellation failure and historical A28/A29/A32 are not called
+repaired by this passing full run; only the audio catalog race has a demonstrated fix.
+
+The locally owned EAC process was restarted on its original port/data directory with
+zero active jobs. Before/after snapshots compare all five current video projects
+(including Review acceptance), the original design project and review revision 6
+unchanged; no new production project or fixture output was imported. A fresh isolated
+Chromium context checked the actual saved host data in standalone EAC, with no write
+requests. Its first helper assumed an artifact existed; the real design project has
+none, so that helper result is invalid and retained. The corrected read-only check
+loads the new unsaved composition without persisting it. DSH's paired browser remains
+offline: no fresh authenticated DSH claim or blind browser-draft restoration is made.
+
+The real runtime has no image API base/model/key configured. Cloud-model generation
+therefore remains unverified and cannot proceed until the user configures a service;
+the end-to-end transport/UI evidence uses a clearly labeled local provider fixture,
+not model-generated artwork. Reference-conditioned image editing, video-model
+integration, realtime shared drafts, native Qt and full OpenMotion compatibility
+remain outside the verified behavior. No merge, release or server operation occurred.
 ## Retained failures and diagnostic limits
 
 - **A28, unresolved:** first closing Node 22 failed two-slide captureScreenshot without a format label;

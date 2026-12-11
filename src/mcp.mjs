@@ -49,7 +49,13 @@ export function mcpRoute(name, args = {}) {
       if (args.action === 'read') return ['GET', `${motion}/${encodeURIComponent(args.artifactId)}${args.revision === undefined ? '' : `?revision=${encodeURIComponent(args.revision)}`}`];
       throw new Error('action 必须为 read 或 save');
     },
-    design_state: () => ['GET', `/api/design/state${args.sessionId ? `?sessionId=${encodeURIComponent(args.sessionId)}` : ''}`]
+    design_state: () => ['GET', `/api/design/state${args.sessionId ? `?sessionId=${encodeURIComponent(args.sessionId)}` : ''}`],
+    motion_images: () => {
+      const images = `/api/design/projects/${encodeURIComponent(args.projectId)}/images`;
+      if (args.action === 'list') return ['GET', images];
+      if (args.action === 'read') return ['GET', `${images}/${encodeURIComponent(args.candidateId)}`];
+      throw new Error('action 必须为 list 或 read');
+    }
   };
   const route = routes[name];
   return route ? route() : null;

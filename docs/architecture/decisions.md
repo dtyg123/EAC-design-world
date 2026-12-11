@@ -256,3 +256,26 @@ transcripts remain in Git at `830003b`; this file keeps decisions and their limi
 - Reject automatic edits to unsaved drafts, fake internal-agent responses, copied
   upstream code and claims of multi-user realtime state or full format parity.
   Contracts, limits and actual checks are in timeline-review.md and progress.md.
+
+## ADR-023 — Image generation candidates reuse jobs and explicit motion drafts
+
+- Implement the publicly described generate/preview/select/adopt behavior independently,
+  without reference code, assets, dependencies or a reference-project gateway.
+- Use configured OpenAI Images-compatible HTTP services. Endpoint/model remain public
+  configuration; the credential follows existing write-only settings/redaction rules.
+  Configuration is not evidence that an external model is operational.
+- Persist candidates as results of `image-generate` in the existing queue/Store, owned
+  by a motion design project. Native/HTTP/MCP `motion_images` list/read share the
+  engine; reject cross-project reads and changed candidate bytes.
+- Bound requests and raster sizes; do not forward credentials to image URLs or follow
+  redirects. Decode through the shared abortable media runner and publish the whole
+  staged batch only after validation. Keep failure/cancellation states visible.
+- Preview and generation cannot change the composition. Explicit adoption enters the
+  existing editor draft; replacement updates only image `src`, preserving geometry,
+  timing, animation, name/order and visibility. Keep undo, save locks, stale-revision
+  checks and immutable history. Never overwrite an original image or revision.
+- Reject simulated generated assets, automatic adoption, credentials in project data,
+  a second scheduler/database, and claims of reference-conditioned image editing,
+  video generation or all-provider compatibility. Verification uses a clearly labeled
+  local HTTP provider fixture plus real raster decoding and Chromium; cloud-model
+  acceptance requires the user's configured service.

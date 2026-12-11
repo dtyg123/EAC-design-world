@@ -58,7 +58,7 @@ export const toolDefinitions = [
     provider: { type: 'string', enum: ['pexels', 'pixabay', 'jamendo', 'commons'], description: '可选，指定素材源' },
     perPage: number('每页数量 1-24，默认 12')
   }, ['query', 'kind']) },
-  { name: 'job_submit', description: '执行真实制作任务并返回 job ID。类型：record-browser、record-desktop、analyze、beats、transcribe、rough-cut、captions、voice、compose、render、render-template、render-motion、produce、grade-preview、scopes、stock-download、export。transcribe 生成带时间戳的本地转录和 SRT；rough-cut 提议去除停顿；captions 用 assetId 将转录映射到时间线并烧录字幕。produce 串起录制/导入、配音、配乐、剪辑与质检。grade-preview 生成调色前后对比帧与统计护栏，供视觉审查迭代。scopes 生成波形+矢量示波器图（默认用最近成片）。beats 分析配乐节拍（卡点剪辑依据）。stock-download 下载网络素材/配乐并导入项目（setAsMusic 直接设为配乐）。export 导出剪映草稿/Premiere FCP7 XML/SRT/.cube LUT 供人工续剪。轮询 job_status 并检查输出，失败必须报告。', inputSchema: object({
+  { name: 'job_submit', description: '执行真实制作任务并返回 job ID。类型：record-browser、record-desktop、analyze、beats、transcribe、rough-cut、captions、voice、compose、render、render-template、render-motion、image-generate、produce、grade-preview、scopes、stock-download、export。transcribe 生成带时间戳的本地转录和 SRT；rough-cut 提议去除停顿；captions 用 assetId 将转录映射到时间线并烧录字幕。produce 串起录制/导入、配音、配乐、剪辑与质检。grade-preview 生成调色前后对比帧与统计护栏，供视觉审查迭代。scopes 生成波形+矢量示波器图（默认用最近成片）。beats 分析配乐节拍（卡点剪辑依据）。stock-download 下载网络素材/配乐并导入项目（setAsMusic 直接设为配乐）。export 导出剪映草稿/Premiere FCP7 XML/SRT/.cube LUT 供人工续剪。image-generate 为动效设计项目生成图像候选，参数与采纳约束见 motion_images；生成不自动修改工程。轮询 job_status 并检查输出，失败必须报告。', inputSchema: object({
     projectId: text('项目 ID'), type: text('任务类型'), params: { type: 'object', additionalProperties: true }
   }, ['projectId', 'type']) },
   { name: 'job_status', description: '读取制作任务的进度、错误与真实输出。completed 不代表艺术质量达标；继续检查 contact sheet 与 QA。', inputSchema: object({ jobId: text('任务 ID') }, ['jobId']) },
@@ -86,6 +86,9 @@ export const toolDefinitions = [
     action: { type: 'string', enum: ['read', 'save'] }, projectId: text('动效设计项目 ID'), artifactId: text('read 时指定文件 ID'),
     name: text('save 时文件名，以 .html 结尾'), revision: number('当前修订号；新文件 0；read 可选历史修订'),
     composition: { type: 'object', additionalProperties: true, description: 'version:1,width/height:160..3840 整数,fps:1..60 整数,duration:至多120秒,background:#RRGGBB,layers:最多80层。层含id/name/type(text|rect|ellipse|image),start/duration秒,x/y/width/height像素,scale/rotation/opacity,fill:#RRGGBB,rounding,visible,locked,keyframes:{x|y|scale|rotation|opacity:[{time:图层内秒,value,easing:linear|ease-in|ease-out|ease-in-out|hold}]}。文字另含text/fontSize/fontFamily(sans-serif|serif|monospace)/fontWeight(400..800百位)/textAlign。图片src仅内嵌PNG/JPEG/WebP data URL，总量4MB。' },
+  }, ['action', 'projectId']) },
+  { name: 'motion_images', description: '读取动效项目的图像生成候选。list 返回已配置服务状态、生成任务和持久化候选；read 通过 candidateId 返回已验证的嵌入图片 src。生成用 job_submit type=image-generate，params={prompt,count:1..4,size:1024x1024|1536x1024|1024x1536}，需要设置 OpenAI Images 兼容 API 地址、模型和密钥。候选不会自动修改工程；采纳替换时只改图片层 src，保留时间、几何属性和关键帧，再通过 motion_composition save 携带当前 revision 保存。', inputSchema: object({
+    action: { type: 'string', enum: ['list', 'read'] }, projectId: text('动效设计项目 ID'), candidateId: text('read 时指定候选 ID')
   }, ['action', 'projectId']) },
   { name: 'library_list', description: '搜索已导入的本地模板、设计体系、技能、基础组件和场景（含 Shotcraft 和可选 Motion Web / Onetake），返回真实 ID、类型、许可和依赖状态。Shotcraft 支持按中文分类、配方、用途和能量搜索，包含推荐标记、本地视频预览和实际时长。再用 library_read 读取条目。', inputSchema: object({
     kind: text('可选类别：template、design-system、skill、atom、scenario 或 motion、website、deck、document、image、prompt'),

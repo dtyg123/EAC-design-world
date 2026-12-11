@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Circle, Copy, Diamond, Eye, EyeOff, Film, ImagePlus, Layers3, LockKeyhole, Pause, Play, Plus, Redo2, Save, SkipBack, Square, Trash2, Type, Undo2, UnlockKeyhole } from 'lucide-react';
 import { api, downloadUrl, statusNames } from './api';
-import { createMotionComposition, createMotionLayer, motionEasings, motionLayerStyle, motionProperties, sampleMotionLayer, validateMotionComposition } from '../src/motion-composition.mjs';
+import { createMotionComposition, createMotionLayer, motionEasings, motionLayerStyle, motionProperties, replaceMotionImage, sampleMotionLayer, validateMotionComposition } from '../src/motion-composition.mjs';
+import MotionImages from './MotionImages';
 import './motion-editor.css';
 
 const drafts = new Map();
@@ -59,6 +60,7 @@ export default function MotionEditor({ project, artifactId, onSelectArtifact, on
   const [jobError, setJobError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [showImages, setShowImages] = useState(false);
   const [scale, setScale] = useState(0.5);
   const preview = useRef(null), imageInput = useRef(null), gesture = useRef(null);
   const current = useRef(null), baseline = useRef(null), baselineName = useRef(''), draft = useRef(null), generation = useRef(0), locked = useRef(true);
@@ -154,9 +156,23 @@ export default function MotionEditor({ project, artifactId, onSelectArtifact, on
       current.current = valid; setComposition(valid);
       draft.current = { key: draftKey, value: { composition: valid, name, revision } };
       drafts.set(draftKey, draft.current.value);
+      return true;
     } catch (failure) { notify(failure.message, 'error'); }
   };
   const changeLayer = (layer, remember = true) => apply({ ...current.current, layers: current.current.layers.map(item => item.id === layer.id ? layer : item) }, remember);
+  const useImageCandidate = (candidate, layerId) => {
+    if (locked.current) { notify('正在读取或保存动效，请完成后再采纳图片', 'error'); return false; }
+    try {
+      const doc = current.current;
+      if (layerId) return apply(replaceMotionImage(doc, layerId, candidate.src));
+      const fit = Math.min(doc.width * 0.7 / candidate.width, doc.height * 0.7 / candidate.height, 1);
+      const width = candidate.width * fit, height = candidate.height * fit;
+      const layer = { ...createMotionLayer('image', doc, id()), src: candidate.src, name: '生成图片', width, height, x: (doc.width - width) / 2, y: (doc.height - height) / 2 };
+      const changed = apply({ ...doc, layers: [...doc.layers, layer] });
+      if (changed) { setSelectedId(layer.id); setPlaying(false); }
+      return changed;
+    } catch (failure) { notify(failure.message, 'error'); return false; }
+  };
   const updateProperty = (key, value) => changeLayer(propertyAt(selected, key, value, snapTime(seconds, composition.fps)));
   const undo = () => {
     if (locked.current || !past.length) return;
@@ -331,8 +347,10 @@ export default function MotionEditor({ project, artifactId, onSelectArtifact, on
         <Button icon={Undo2} label="撤销" disabled={!editable || !past.length} onClick={undo} /><Button icon={Redo2} label="重做" disabled={!editable || !future.length} onClick={redo} />
         <Button icon={Save} disabled={!editable || importing || !dirty && Boolean(artifact)} onClick={save}>{saving ? '正在保存…' : artifact && name.trim() !== artifact.name ? '另存动效' : '保存动效'}</Button>
         <Button icon={Film} disabled={!editable || dirty || !artifact || Boolean(activeJob) || exporting} onClick={exportVideo}>{exporting ? '提交中…' : '导出 MP4'}</Button>
+        <Button icon={ImagePlus} aria-expanded={showImages} onClick={() => setShowImages(value => !value)}>图像候选</Button>
         {artifact && <a className="button secondary" href={`${artifact.downloadUrl}?revision=${revision}`} download>下载 HTML</a>}
       </header>
+      {showImages && <MotionImages key={draftKey} projectId={project.id} selected={selected} editable={editable} onUse={useImageCandidate} notify={notify} />}
       <div className="me-body">
         <aside className="me-layers" aria-label="图层面板">
           <h3><Layers3 size={14} />图层<span>{composition.layers.length}</span></h3>

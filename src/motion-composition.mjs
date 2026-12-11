@@ -80,6 +80,15 @@ export function createMotionComposition() {
   return { version: 1, width: 1280, height: 720, fps: 30, duration: 6, background: '#111827', layers: [] };
 }
 
+// Candidate adoption changes only the source. Timing, geometry, order and animation
+// belong to the existing layer and remain available to the normal editor undo/save.
+export function replaceMotionImage(composition, layerId, src) {
+  const layer = composition.layers.find(item => item.id === layerId);
+  if (!layer || layer.type !== 'image') throw new Error('请选择要替换的图片图层');
+  if (layer.locked) throw new Error('请先解锁图片图层');
+  return validateMotionComposition({ ...composition, layers: composition.layers.map(item => item.id === layerId ? { ...item, src } : item) });
+}
+
 export function createMotionLayer(type, composition, id) {
   const width = type === 'text' ? composition.width * 0.7 : composition.width * 0.25;
   const height = type === 'text' ? composition.height * 0.22 : composition.height * 0.3;

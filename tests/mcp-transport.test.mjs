@@ -60,6 +60,7 @@ test('real stdio MCP imports a Shotcraft templateId through the HTTP server', { 
     const missing = await client.callTool({ name: 'asset_import', arguments: { projectId: project.id } });
     assert.equal(missing.isError, true);
     const design = await call('design_project_create', { title: 'MCP editable motion', kind: 'motion' });
+    assert.deepEqual((await call('motion_images', { action: 'list', projectId: design.id })).jobs, []);
     const composition = createMotionComposition();
     composition.layers.push(createMotionLayer('text', composition, 'title'));
     const motion = await call('motion_composition', { action: 'save', projectId: design.id, name: 'motion.html', revision: 0, composition });

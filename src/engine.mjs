@@ -18,10 +18,11 @@ import { productionInstructions } from './tools.mjs';
 import { localVoiceCapability } from './local-voice.mjs';
 import { validateClipMotion } from './clip-motion.mjs';
 import { motionFromHtml, motionToHtml } from './motion-composition.mjs';
+import { generateImageCandidates, imageGenerationStatus, prepareImageGeneration, readImageCandidate, validateImageSettings } from './image-generation.mjs';
 import { prepareShotPlan, planFingerprint, renderFingerprint, readProductionBoard,
   assembleShotPlan, requireProductionTimeline, reviewProduction } from './production.mjs';
 
-const jobTypes = new Set(['record-browser', 'record-desktop', 'analyze', 'beats', 'transcribe', 'rough-cut', 'captions', 'voice', 'compose', 'render', 'render-template', 'render-motion', 'produce', 'grade-preview', 'scopes', 'stock-download', 'export', 'timeline-media']);
+const jobTypes = new Set(['record-browser', 'record-desktop', 'analyze', 'beats', 'transcribe', 'rough-cut', 'captions', 'voice', 'compose', 'render', 'render-template', 'render-motion', 'image-generate', 'produce', 'grade-preview', 'scopes', 'stock-download', 'export', 'timeline-media']);
 const finite = (n, fallback, min, max) => {
   const value = n === undefined ? fallback : Number(n);
   if (!Number.isFinite(value) || value < min || value > max) throw new Error(`数值必须在 ${min} 与 ${max} 之间`);
@@ -50,12 +51,12 @@ function safeOutputName(value) {
 const SECRET_SETTINGS = Object.freeze({
   pexelsApiKey: 'pexelsApiKeyConfigured',
   pixabayApiKey: 'pixabayApiKeyConfigured',
-  jamendoClientId: 'jamendoClientIdConfigured'
+  jamendoClientId: 'jamendoClientIdConfigured',
+  imageApiKey: 'imageApiKeyConfigured'
 });
 const configured = (value) => typeof value === 'string' ? value.trim().length > 0 : Boolean(value);
 function withoutSecrets(settings) {
-  const { pexelsApiKey, pixabayApiKey, jamendoClientId, ...rest } = settings || {};
-  return rest;
+  return Object.fromEntries(Object.entries(settings || {}).filter(([key]) => !Object.hasOwn(SECRET_SETTINGS, key)));
 }
 export function publicSettings(settings) {
   const safe = withoutSecrets(settings);
@@ -359,6 +360,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
   }
   async function runJob(job, signal) {
     const params = job.params || {};
+    if (job.type === 'image-generate') return generateImageCandidates({ params, settings: { ...store.state.settings }, outputDir: await jobOutput(job, 'images'), signal });
     if (job.type === 'render-motion') {
       const source = await designStore.readContent(params.artifactId, params.revision);
       if (source.projectId !== job.projectId) throw new Error('动效文件不属于此设计项目');
@@ -788,7 +790,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
     },
     async settingsUpdate(input) {
       if (closed) throw new Error('EAC 服务已关闭');
-      const allowed = ['outputRoot', 'ttsVoice', 'quality', 'pexelsApiKey', 'pixabayApiKey', 'jamendoClientId', 'jianyingDraftRoot'];
+      const allowed = ['outputRoot', 'ttsVoice', 'quality', 'pexelsApiKey', 'pixabayApiKey', 'jamendoClientId', 'jianyingDraftRoot', 'imageApiBase', 'imageModel', 'imageApiKey'];
       // Validate every provided value before touching the store so a rejected field can
       // never leave a partial settings mutation behind.
       const next = {};
@@ -799,6 +801,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
         // Secret fields keep their stored value unless explicitly changed; an empty string clears.
         next[key] = Object.hasOwn(SECRET_SETTINGS, key) ? input[key].trim() : input[key];
       }
+      validateImageSettings({ ...store.state.settings, ...next });
       Object.assign(store.state.settings, next);
       await store.save();
       return publicSettings(store.state.settings);
@@ -964,7 +967,11 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
         case 'job_submit': {
           if (typeof maintenanceMode === 'function' ? maintenanceMode() : maintenanceMode) throw new Error('插件正在更新或重载，完成维护后才能提交制作任务');
           if (!jobTypes.has(args.type)) throw new Error('未知任务类型');
-          const project = args.type === 'render-motion' ? designStore.project(args.projectId) : store.project(args.projectId);
+          const project = ['render-motion', 'image-generate'].includes(args.type) ? designStore.project(args.projectId) : store.project(args.projectId);
+          if (args.type === 'image-generate') {
+            if (project.kind !== 'motion') throw new Error('请选择动效设计项目');
+            args = { ...args, params: prepareImageGeneration(args.params, store.state.settings) };
+          }
           if (args.type === 'timeline-media') {
             const asset = project.assets.find(item => item.id === args.params?.assetId);
             if (!asset) throw new Error('请选择项目内素材');
@@ -1064,6 +1071,16 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
         case 'design_project_create': return designStore.createProject(args);
         case 'design_artifact_save': return designStore.saveArtifact(args);
         case 'design_state': return designStore.state(args.sessionId);
+        case 'motion_images': {
+          const project = designStore.project(args.projectId);
+          if (project.kind !== 'motion') throw new Error('请选择动效设计项目');
+          const jobs = store.state.jobs.filter(job => job.projectId === project.id && job.type === 'image-generate');
+          if (args.action === 'list') return { provider: imageGenerationStatus(store.state.settings), jobs: structuredClone(jobs) };
+          if (args.action !== 'read') throw new Error('action 必须为 list 或 read');
+          const candidate = jobs.filter(job => job.status === 'completed').flatMap(job => job.result?.candidates || []).find(item => item.id === args.candidateId);
+          if (!candidate) throw new Error('候选图片不存在或不属于此项目');
+          return readImageCandidate(candidate);
+        }
         case 'motion_composition': {
           const project = designStore.project(args.projectId);
           if (project.kind !== 'motion') throw new Error('请选择动效设计项目');

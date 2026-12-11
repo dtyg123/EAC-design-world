@@ -182,6 +182,10 @@ export async function startServer({ engine: suppliedEngine, port = Number(proces
         if (url.pathname === '/api/design/artifacts' && request.method === 'POST') return json(response, 201, await engine.handle('design_artifact_save', await body(request)));
         if (url.pathname === '/api/design/state' && request.method === 'GET') return json(response, 200, await engine.handle('design_state', { sessionId: url.searchParams.get('sessionId') ?? undefined }));
         const motionMatch = /^\/api\/design\/projects\/([^/]+)\/motion(?:\/([^/]+))?$/.exec(url.pathname);
+        const motionImages = /^\/api\/design\/projects\/([^/]+)\/images(?:\/([^/]+))?$/.exec(url.pathname);
+        if (motionImages && request.method === 'GET') return json(response, 200, await engine.handle('motion_images', {
+          projectId: decodeURIComponent(motionImages[1]), action: motionImages[2] ? 'read' : 'list',
+          ...(motionImages[2] ? { candidateId: decodeURIComponent(motionImages[2]) } : {}) }));
         if (motionMatch && request.method === 'POST' && !motionMatch[2]) return json(response, 201,
           await engine.handle('motion_composition', { ...await body(request), action: 'save', projectId: decodeURIComponent(motionMatch[1]) }));
         if (motionMatch && request.method === 'GET' && motionMatch[2]) return json(response, 200,

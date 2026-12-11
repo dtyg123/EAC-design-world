@@ -16,6 +16,8 @@ flowchart TD
   Engine --> Catalog[Template and source-library indexes]
   Engine --> Motion[Pure clip-motion contract]
   Engine --> Composition[Pure editable-motion document]
+  Engine --> Images[Image provider requests and candidate validation]
+  Images --> Media
   UI --> Composition
   Media --> Motion
   HTTP --> Maintenance[Maintenance / signed updates]
@@ -53,7 +55,10 @@ flowchart TD
   UI keeps selection, reply text and proposal preview state only; [contract](timeline-review.md).
 - Design: engine design operations delegate to DesignStore's immutable revisions.
   Content/preview/export adapters use the selected revision and its typed path.
-  Session filtering is a convenience view, not an authorization boundary.
+  Session filtering is a convenience view, not an authorization boundary. Image
+  candidate batches remain in the existing Store job results; the engine validates
+  project ownership and bytes before adoption. UI preview changes no artifact;
+  explicit add/replace enters normal motion drafts, then saves immutable revisions.
 - Maintenance: HTTP/host adapters delegate to maintenance, feed, updater and reload
   lifecycles. Signed remote updates, trusted local packages and host cache reload
   remain different contracts; no generic transaction facade was added.
