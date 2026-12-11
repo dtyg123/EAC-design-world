@@ -781,6 +781,29 @@ model was invoked. Cloud editing quality/availability require user configuration
 an editing-capable service. Built-in video generation, masks/multiple references,
 realtime shared drafts, social publishing and native Qt acceptance remain unimplemented
 or unverified. No merge, release or server deployment is part of this change.
+## 2026-12-11 — Request ownership test waits for initial state consumption
+
+Reference-edit PR head `1c206bf` failed Windows CI run `48777114351` at
+`ui-request-ownership.test.mjs`: the studio had not made its expected periodic
+state request. macOS completed successfully. The uninstrumented remote failure
+log is retained at `C:/Users/Administrator/.local/share/opencode/files/docs/eac-video-generation-2026-12-11T12-05-10-619Z/ci-reference-failed.log`.
+
+A separate controlled browser experiment held the first state response consumer
+after network-idle, with the document visible. Advancing the original six-second
+virtual clock produced only the initial state request and the exact original
+assertion failure. This establishes the test's missing readiness condition; the
+remote run did not record enough timing detail to prove its precise schedule.
+The actual workspace correctly suppresses overlapping reads while that first
+request is pending. The test now exercises this backpressure, releases the gate,
+waits for the visible connected/catalog state, then checks the unchanged periodic
+request and one-catalog-load assertions. No production timing, timeout, retry, skip
+or assertion threshold was changed. Evidence: `request-gate-red.tap`,
+`request-gate-observations.json`, and the subsequent focused results in the same
+external directory. Final focused checks passed 3/3 on Node 26.7.0 and again
+within the Node 22.23.5 focused suite; the exact original thresholds remain.
+An initial readiness locator matched two elements; its failure
+is retained as `request-gate-green.tap`; the corrected locator names the top nav.
+
 ## Retained failures and diagnostic limits
 
 - **A28, unresolved:** first closing Node 22 failed two-slide captureScreenshot without a format label;
