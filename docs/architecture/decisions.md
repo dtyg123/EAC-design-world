@@ -279,3 +279,31 @@ transcripts remain in Git at `830003b`; this file keeps decisions and their limi
   video generation or all-provider compatibility. Verification uses a clearly labeled
   local HTTP provider fixture plus real raster decoding and Chromium; cloud-model
   acceptance requires the user's configured service.
+
+## ADR-024 — Reference-image edits extend the existing image jobs
+
+- Extend `image-generate` with an optional embedded `referenceImage`, preserving the
+  existing text-only request contract. Independently implement the publicly described
+  reference/edit/candidate/adopt behavior; inspect only product documentation.
+- Snapshot the selected image from the current draft at submission. The engine owns
+  a private job input file and persists only its MIME/size/hash in job metadata. Check
+  admission again after async staging; retain the thirty-job limit and close/maintenance
+  rejection. Do not store raw inputs in public jobs or change a saved source revision.
+- Validate bounded PNG/JPEG/WebP bytes and decode them through the shared cancellable
+  media runner before uploading multipart `image` to the configured `/images/edits`.
+  Use the existing write-only credential and settings snapshot, timeout, candidate
+  validation/staging and job failure/cancellation behavior. Unsupported edit services
+  fail visibly instead of discarding the reference or returning simulated results.
+- Dispose inputs at terminal states and shutdown. Under the existing exclusive Store
+  lock, startup removes interrupted UUID-named input files, including pre-persistence
+  orphans. Do not expose input files through the output-serving boundary, even with a
+  broad output root; leave unrelated filenames intact. Shutdown drains reference job
+  admissions (including asynchronous staging and its rejection/cleanup) before release.
+- Share existing candidate preview and explicit add/replace. Replacement still changes
+  only `src` through the canonical motion helper, preserving timing, geometry and
+  keyframes with ordinary undo/drafts/conflict checks/immutable revisions. Read-only
+  use of a locked reference does not authorize replacing a locked target.
+- No reference source, dependency or gateway is imported. This extends ADR-023's former
+  text-only scope; video models, multi-reference/mask editing and all-provider parity
+  remain unimplemented. Fixture transport/Chromium evidence cannot establish cloud
+  image-model quality or provider availability. Actual checks are in progress.md.

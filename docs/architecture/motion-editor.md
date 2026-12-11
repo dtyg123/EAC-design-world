@@ -29,7 +29,7 @@ The user-requested comment/proposal loop is independently implemented here.
 | Projects, revisions and reuse | Existing video Store/history and separate immutable design artifacts; old versions/drafts remain available. Motion MP4 can become video media without flattening its editable source project. |
 | Reference-led shot planning | Existing production board, material analysis, shot/script plan, human confirmation, timeline assembly, review sheets and QA. No automatic arbitrary-reference reconstruction guarantee. |
 | Templates and design references | Existing EAC catalog/adapters and licensed optional sources stay independent. No OpenMotion templates, source library, Motion.md collection or media was imported. |
-| Image/video generation and candidates | Built-in configurable image-generation requests, persisted candidate batches, preview, add/replace, draft undo and immutable save. Replacement preserves timing/animation and layer properties. Uses OpenAI Images-compatible services; cloud provider acceptance requires configured credentials. Reference-image editing and video generation remain unimplemented. |
+| Image/video generation and candidates | Built-in configurable image-generation requests, persisted candidate batches, preview, add/replace, draft undo and immutable save. Replacement preserves timing/animation and layer properties. Uses OpenAI Images-compatible services; cloud provider acceptance requires configured credentials. Reference-image editing sends the selected raster to a compatible images/edits service; cloud acceptance requires an editing model. Built-in video generation remains unimplemented. |
 | Music, voice and captions | Existing local compose/voice/transcription/caption paths are reused with real capability errors. Third-party provider/model parity is not implemented; optional ASR still needs its model. |
 | Additional design scenes | Existing website/deck/document/image artifacts retain their source editing, preview and export. Specialized upstream scene protocols and bundle formats are not imported. |
 | Multi-agent shared projects | Existing local service identity and revision conflict checks remain. Comments persist independently; unsaved drafts, live cursors and remote team editing are not synchronized. |
@@ -49,9 +49,37 @@ or replace the selected unlocked image. Replacement changes only `src`: layer ID
 name/order, timing, geometry, transforms, opacity, visibility and keyframes stay
 unchanged. Adoption uses the normal local draft/undo history; explicit Save creates
 an immutable revision with the existing conflict check. Generation and candidate
-preview never change an artifact or an unsaved draft. This is text-to-image plus
-candidate adoption; reference-image-conditioned editing and video generation are
-not implemented by this adapter.
+preview never change an artifact or an unsaved draft. Both text-to-image and
+reference-image edits feed these same candidates; built-in video generation remains
+unimplemented.
+
+Reference-image editing uses the same queue and candidate workflow. Select an image
+layer, open **图像候选**, set **生成方式 → 参考所选图片编辑**, and describe the
+change. The selected image is visible beside the request. It may be an unsaved image
+imported into the current draft; generation captures its bytes at submission, so
+later layer changes do not redirect an already queued request. A locked layer may
+be used as an input, while replacement still requires an unlocked target.
+
+For native/HTTP/MCP callers, add `referenceImage` to the existing generation params:
+a self-contained PNG/JPEG/WebP data URL, at most 3 MB. The engine rejects arbitrary
+paths, remote input URLs, invalid base64 and mismatched raster types. A private
+job-owned input file keeps raw image data out of public job responses and Store
+records; only MIME, byte count and SHA256 are persisted there. The shared media
+runner verifies dimensions (up to 16 million pixels) and decodes the input before
+sending it to the configured service. The adapter calls `/images/edits` as multipart
+form data with `image`, `prompt`, `model`, `n` and `size`. This requires a model and
+provider that support that interface; an unsupported endpoint remains a visible
+failure and never silently falls back to text-only generation.
+
+Completion, failure, active/queued cancellation and graceful shutdown remove private
+input bytes. On startup the exclusive Store owner removes old UUID-named input files,
+including a crash between staging and job persistence; unrelated filenames are left
+alone. The HTTP file-serving boundary excludes this input directory even if the
+output root is configured above it. Candidate history retains the reference digest
+and output images, then reuses preview, add/replace, undo and immutable saving. All
+replacement geometry/timing/keyframe guarantees above continue to apply. This is a
+single-reference editing request, not a mask editor or a guarantee of pixel-perfect
+model output. Cloud-model acceptance still requires the user's configured service.
 
 `motion_images` is shared by native, HTTP and MCP transports: `list` returns the
 provider configuration status and project-owned generation jobs, while `read`

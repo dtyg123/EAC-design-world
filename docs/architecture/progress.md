@@ -11,7 +11,7 @@ Windows: Node 26.7.0, npm 11.19.0, Python 3.12; FFmpeg/FFprobe
 
 - [Canonical implementations](canonical-implementations.md): what callers reuse.
 - [System map](system-map.md): ownership and dependency rules; [audit inventory](audit-inventory.md): B01–B22.
-- [Decisions](decisions.md): ADR-001–023 and rejected alternatives; [backlog](backlog.md): A01–A37 status/next steps.
+- [Decisions](decisions.md): ADR-001–024 and rejected alternatives; [backlog](backlog.md): A01–A38 status/next steps.
 - [Before/after](before-after.md): observable changes; [Agent trials](agent-trials.md): three fresh plans/four rejection probes.
 
 A15 checked `c05937c` plus caller/test edits later committed as `830003b`; only docs changed afterward.
@@ -706,6 +706,81 @@ the end-to-end transport/UI evidence uses a clearly labeled local provider fixtu
 not model-generated artwork. Reference-conditioned image editing, video-model
 integration, realtime shared drafts, native Qt and full OpenMotion compatibility
 remain outside the verified behavior. No merge, release or server operation occurred.
+## Reference-image edits and lifecycle verification (2026-12-11)
+
+Extended the image-candidate implementation from `0d8f0e5` with the next public
+behavior: selected-image reference editing, preview/select and explicit adoption.
+Only the pinned OpenMotion README was inspected by a read-only exploration agent
+(lines 352/457 for image editing and preserved timing/animation; 443/631 for candidate
+adoption). No implementation source, assets, dependencies or runtime was accessed.
+Exact model input/selection UX, masks and multi-reference limits were not confirmed
+by the README and are not treated as upstream parity. See ADR-024 and motion-editor.md.
+Formal evidence is retained outside the checkout at
+`C:/Users/Administrator/.local/share/opencode/files/docs/eac-reference-edit-2026-12-11T11-08-19-597Z/`.
+
+The existing `image-generate` contract accepts optional `referenceImage` (an embedded
+PNG/JPEG/WebP). The editor sends the currently selected draft image, including unsaved
+imports. The engine stages its submitted bytes privately and persists only MIME,
+size and SHA256 in job metadata. It validates bounds, raster identity, dimensions and
+actual decoding before multipart `/images/edits`; unsupported services fail visibly
+without silently dropping the reference. Queue ownership, settings/credential snapshot,
+output decoding, candidate publication, read/adoption and immutable saving are reused.
+The prior candidate-only `0d8f0e5` remote Windows and macOS checks both completed
+successfully; this reference-edit increment has its own PR-head checks.
+No generation or preview changes the composition; explicit replacement still uses
+`replaceMotionImage`, retaining all layer properties/timing/keyframes except `src`.
+
+Private inputs are removed after completion/failure/cancel, shutdown and interrupted
+startup (including a staged file with no saved job); unrelated filenames are left
+alone. HTTP cannot serve them even if outputRoot contains the private directory.
+Concurrent admissions recheck the thirty-job limit after staging. A read-only review
+found shutdown could release the writer lock while a new reference was still staging.
+The engine now tracks and drains these complete admissions before flush/release. A
+gated test writes a real input, pauses admission, begins close, verifies the writer
+lock, then verifies input deletion precedes flush. Removing only that await produces
+the exact ordering assertion failure; the actual implementation passes. The review's
+initial lock-probe concern was addressed by explicit flush-order assertions. No
+production delay, retry, skip or assertion relaxation was added.
+
+| Executed check | Result | Evidence in the directory above |
+| --- | --- | --- |
+| npm ci / final build | Passed; package/lock unchanged; prior four dependency advisories retained | npm-ci.log, build-final.log |
+| Architecture | 98 modules / 500 imports / 0 cycles / 0 violations | architecture-final.log |
+| Full Node 26.7.0 regression after final production changes | 631 total / 618 passed / 0 failed / 13 original skips / 0 cancelled | full-final.log |
+| Node 22.23.5 motion/image/UI/secrets/engine regression/plugin/MCP suites | 84 passed / 0 failed / 0 skipped | node22-final.tap |
+| Final image suite after strengthened close-test assertions | 15 passed / 0 failed / 0 skipped; no subsequent production edits | images-final.tap |
+| Close drain negative/positive check | Removing drain: 0/1 with the specific flush-order assertion; final Node 22 test: 1/1 | shutdown-drain-red.tap, node22-drain-final.tap, review-final.json |
+| Real Chromium reference-edit flow with local HTTP provider | Unsaved raster bytes verified at `/v1/images/edits`; two candidates; no auto-adoption; add/undo, replace only src, undo/redo, draft reload, immutable v2 save and retained v1; locks/390px layout; no page errors | reference-browser-receipt.json, reference-candidate-desktop.png, reference-candidate-mobile.png |
+| Actual restarted standalone EAC | Reference editing mode visible, honest unavailable state and disabled submission; no write requests | live-ui-receipt.json, live-reference-editor.png |
+| Original live data before/after restart | Five video projects, one design project, Review revision 6 and dataDir compare unchanged | live-before.json, live-after-receipt.json, live-restart.json |
+
+The first image browser test read sessionStorage before its normal draft persistence
+had completed (4 layers observed versus expected 3). It now waits for the actual
+expected persisted composition before asserting; no production debounce was changed.
+The first full run was 629/615/1/13, failing the pre-existing browser cancellation
+assertion at media.test.mjs:597 because PID 23640 still existed. Its later native
+snapshot shows that PID absent; the final passing full run does not demonstrate a
+root-cause repair. A28/A29/A32 remain unresolved. The stronger drain test was added
+after the successful full/Node 22 runs; its final image and Node 22 focused checks
+cover that test-only assertion change. An initial relocated red helper failed module
+resolution, and a later red helper was interrupted before summary; both are retained
+as invalid/incomplete evidence, with the complete deterministic red result separate.
+
+Several tool-service restarts interrupted receipt checks and the first final image
+command. Completed runs were not repeated on recovery: the full/Node 22/build logs
+remained on disk. The local EAC restart itself completed (PID 23072 -> 16912), health
+is 200, zero jobs are active and the original data is intact. Fresh isolated Chromium
+checked standalone EAC; the paired DSH browser was not reauthenticated or its browser
+drafts overwritten. Formal reference provenance/review/failure results remain in the
+external evidence directory; this task's public-reference and experiment helpers were
+removed after use. Historical failure logs and retained failure data were not erased.
+
+The actual runtime still has no image API/model/key configured. Tests use an explicitly
+labeled local provider fixture with real raster decoding and Chromium; no cloud image
+model was invoked. Cloud editing quality/availability require user configuration of
+an editing-capable service. Built-in video generation, masks/multiple references,
+realtime shared drafts, social publishing and native Qt acceptance remain unimplemented
+or unverified. No merge, release or server deployment is part of this change.
 ## Retained failures and diagnostic limits
 
 - **A28, unresolved:** first closing Node 22 failed two-slide captureScreenshot without a format label;

@@ -44,7 +44,9 @@ the old implementation has gone, checks pass, and the result is independently re
 
 | A36 | P1 / implemented and verified; evidence in progress.md | Complete the pictured time-range comments, Review conversation, agent proposals and source timeline media | Independent review revisions in existing Store; shared timeline validator and native/HTTP/MCP tool; explicit preview/accept/reject/undo, stale/draft guards and real queued thumbnails/waveforms; ADR-022. External connected-agent workflow, no upstream code/runtime or realtime unsaved-draft claims |
 
-| A37 | P1 / implemented; verification in progress.md | Independent image generation candidates and adoption preserving original timing/animation | Existing queue and project-owned job results; configurable Images-compatible service, staged raster validation, native/HTTP/MCP list/read, explicit preview/add/replace with normal draft undo/save; no reference-conditioned editing or video-model parity; ADR-023 |
+| A37 | P1 / implemented; verification in progress.md | Independent image generation candidates and adoption preserving original timing/animation | Existing queue and project-owned job results; configurable Images-compatible service, staged raster validation, native/HTTP/MCP list/read, explicit preview/add/replace with normal draft undo/save; reference editing extends this in A38; no video-model parity; ADR-023 |
+
+| A38 | P1 / implemented; verification in progress.md | Reference-image-conditioned editing from the selected motion image, including unsaved imports | Optional input snapshot in existing image jobs, multipart Images-compatible edit request, shared decode/cancellation and explicit candidate adoption; preserve original timing/animation and immutable history; model must support editing, no video/mask/multi-reference parity; ADR-024 |
 
 ## Requires confirmation
 

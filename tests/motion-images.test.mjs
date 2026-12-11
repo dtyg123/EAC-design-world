@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 import { chromium } from 'playwright';
 import { createEngine } from '../src/engine.mjs';
 import { startServer } from '../src/server.mjs';
@@ -13,8 +14,9 @@ import { createMotionComposition, createMotionLayer, motionFromHtml, replaceMoti
 import { createRemoteEngine, createToolRegistrations } from '../plugin/host.mjs';
 import { toolDefinitions } from '../src/tools.mjs';
 import { mcpRoute } from '../src/mcp.mjs';
+import { storeImageReference } from '../src/image-generation.mjs';
 
-async function fixture(t, handler) {
+async function fixture(t, handler, engineOptions = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'eac-image-candidates-'));
   const images = [];
   for (const color of ['red', 'blue']) {
@@ -27,14 +29,21 @@ async function fixture(t, handler) {
   const provider = http.createServer(async (request, response) => {
     const body = [];
     for await (const chunk of request) body.push(chunk);
-    const record = { path: request.url, authorization: request.headers.authorization, body: body.length ? JSON.parse(Buffer.concat(body)) : null };
+    const contentType = request.headers['content-type'] || '';
+    const record = { path: request.url, authorization: request.headers.authorization, body: null };
+    if (contentType.startsWith('multipart/form-data')) {
+      const form = await new Request('http://fixture.local', { method: 'POST', headers: { 'content-type': contentType }, body: Buffer.concat(body) }).formData();
+      record.body = Object.fromEntries([...form].filter(([, value]) => typeof value === 'string'));
+      const image = form.get('image');
+      record.image = { name: image.name, mime: image.type, bytes: Buffer.from(await image.arrayBuffer()) };
+    } else if (body.length) record.body = JSON.parse(Buffer.concat(body));
     requests.push(record);
     if (handler) return handler({ request, response, record, images, provider });
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ data: Array.from({ length: record.body.n }, (_, n) => ({ b64_json: images[n % 2].toString('base64') })) }));
   });
   await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve));
-  let engine = await createEngine({ dataDir: join(directory, 'data') });
+  let engine = await createEngine({ ...engineOptions, dataDir: join(directory, 'data') });
   const project = await engine.handle('design_project_create', { title: 'Image candidates fixture', kind: 'motion' });
   const composition = createMotionComposition();
   composition.layers = [{ ...createMotionLayer('image', composition, 'picture'), name: '原图片', src: `data:image/png;base64,${images[0].toString('base64')}`,
@@ -69,6 +78,202 @@ async function finished(engine, id) {
   assert.fail('Image job did not settle');
 }
 const submit = (f, params = {}) => f.engine.handle('job_submit', { projectId: f.project.id, type: 'image-generate', params: { prompt: 'Fixture image request', count: 2, ...params } });
+
+test('reference edits send the submitted raster snapshot as multipart and reuse persisted candidates and immutable adoption', { timeout: 60000 }, async t => {
+  const f = await fixture(t);
+  const proxy = createRemoteEngine((await f.app()).url);
+  const source = f.composition.layers[0].src;
+  const queued = await proxy.handle('job_submit', { projectId: f.project.id, type: 'image-generate', params: { prompt: 'Keep the poster, change its color', count: 2, referenceImage: source, reference: { path: 'must-not-use' } } });
+  const job = await finished(f.engine, queued.id);
+  assert.equal(job.status, 'completed', job.error);
+  assert.equal(f.requests.length, 1);
+  const record = f.requests[0];
+  assert.equal(record.path, '/v1/images/edits');
+  assert.equal(record.authorization, 'Bearer fixture-image-secret');
+  assert.deepEqual(record.body, { model: 'fixture-images', prompt: 'Keep the poster, change its color', n: '2', size: '1024x1024' });
+  assert.equal(record.image.name, 'reference.png'); assert.equal(record.image.mime, 'image/png');
+  assert.deepEqual(record.image.bytes, f.images[0]);
+  assert.deepEqual(job.params.reference, { mime: 'image/png', bytes: f.images[0].length, sha256: createHash('sha256').update(f.images[0]).digest('hex') });
+  assert.deepEqual(job.result.reference, job.params.reference);
+  assert.ok(!JSON.stringify((await f.engine.state({ includeTemplates: false })).jobs).includes(source), 'public jobs keep reference metadata, not input bytes');
+  assert.ok(!JSON.stringify(JSON.parse(await readFile(f.engine.store.file, 'utf8')).jobs).includes(source), 'Store jobs contain no inline reference image');
+  assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
+  assert.equal((await f.engine.designStore.readContent(f.artifact.id)).revision, 1);
+  const candidate = await proxy.handle('motion_images', { action: 'read', projectId: f.project.id, candidateId: job.result.candidates[1].id });
+  const adopted = replaceMotionImage(f.composition, 'picture', candidate.src);
+  assert.deepEqual({ ...adopted.layers[0], src: source }, f.composition.layers[0]);
+  assert.deepEqual(adopted.layers[1], f.composition.layers[1]);
+  await proxy.handle('motion_composition', { action: 'save', projectId: f.project.id, name: 'motion.html', revision: 1, composition: adopted });
+  await f.reopen();
+  const history = await f.engine.handle('motion_images', { action: 'list', projectId: f.project.id });
+  assert.deepEqual(history.jobs[0].params.reference, job.params.reference);
+  assert.equal((await f.engine.handle('motion_composition', { action: 'read', projectId: f.project.id, artifactId: f.artifact.id, revision: 2 })).composition.layers[0].src, candidate.src);
+  assert.equal(motionFromHtml((await f.engine.designStore.readContent(f.artifact.id, 1)).content).layers[0].src, source);
+  f.done();
+});
+
+test('invalid reference inputs are rejected or fail decoding before any provider request', { timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  for (const referenceImage of ['https://example.com/input.png', 'C:/private/image.png', 'data:image/svg+xml;base64,PHN2Zy8+', 'data:image/png;base64,YQ==', f.composition.layers[0].src.replace('image/png', 'image/jpeg'), `data:image/png;base64,${Buffer.alloc(3 * 1024 * 1024 + 1).toString('base64')}`]) {
+    await assert.rejects(submit(f, { referenceImage }), /参考图|PNG|JPEG|WebP/);
+  }
+  assert.equal(f.engine.store.state.jobs.length, 0);
+  const truncated = `data:image/png;base64,${f.images[0].subarray(0, 24).toString('base64')}`;
+  const invalid = await finished(f.engine, (await submit(f, { referenceImage: truncated })).id);
+  assert.equal(invalid.status, 'failed'); assert.ok(invalid.error);
+  assert.equal(f.requests.length, 0);
+  assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
+  assert.deepEqual(await readdir(join(f.engine.store.state.settings.outputRoot, f.project.id, invalid.id, 'images')), []);
+  assert.equal((await f.engine.designStore.readContent(f.artifact.id)).revision, 1);
+  f.done();
+});
+
+test('JPEG and WebP references are uploaded as their actual types and oversized raster dimensions fail locally', { timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  for (const [type, extension] of [['jpeg', 'jpg'], ['webp', 'webp']]) {
+    const path = join(f.directory, `reference.${extension}`);
+    const encoded = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-i', join(f.directory, 'red.png'), '-frames:v', '1', path], { windowsHide: true });
+    assert.equal(encoded.status, 0, encoded.stderr?.toString());
+    const bytes = await readFile(path);
+    const job = await finished(f.engine, (await submit(f, { count: 1, referenceImage: `data:image/${type};base64,${bytes.toString('base64')}` })).id);
+    assert.equal(job.status, 'completed', job.error);
+    assert.equal(f.requests.at(-1).image.mime, `image/${type}`);
+    assert.deepEqual(f.requests.at(-1).image.bytes, bytes);
+  }
+  const largePath = join(f.directory, 'large-reference.png');
+  const large = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=4098x4098', '-frames:v', '1', largePath], { windowsHide: true });
+  assert.equal(large.status, 0, large.stderr?.toString());
+  const input = `data:image/png;base64,${(await readFile(largePath)).toString('base64')}`;
+  const failed = await finished(f.engine, (await submit(f, { referenceImage: input })).id);
+  assert.equal(failed.status, 'failed'); assert.match(failed.error, /1600 万像素/);
+  assert.equal(f.requests.length, 2, 'dimension rejection happens before upload');
+  assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
+  f.done();
+});
+
+test('reference cancellation cleans active and queued snapshots without sending the queued request', { timeout: 30000 }, async t => {
+  const started = Promise.withResolvers(), closed = Promise.withResolvers();
+  const f = await fixture(t, ({ response }) => {
+    response.on('close', () => closed.resolve());
+    response.writeHead(200, { 'content-type': 'application/json' }); response.write('{"data":['); started.resolve();
+  });
+  const first = await submit(f, { referenceImage: f.composition.layers[0].src });
+  await started.promise;
+  const firstInput = join(f.engine.store.root, 'image-inputs', first.id);
+  assert.deepEqual(await readFile(firstInput), f.images[0]);
+  assert.equal(await f.engine.canServeFile(firstInput), false);
+  const outputRoot = f.engine.store.state.settings.outputRoot;
+  await f.engine.settingsUpdate({ outputRoot: f.engine.store.root });
+  assert.equal(await f.engine.canServeFile(firstInput), false, 'a broad output root still cannot expose private reference inputs');
+  const blocked = await fetch(`${(await f.app()).url}/api/files?path=${encodeURIComponent(firstInput)}`);
+  assert.equal(blocked.status, 403);
+  await f.engine.settingsUpdate({ outputRoot });
+  const queued = await submit(f, { referenceImage: f.composition.layers[0].src });
+  assert.equal(queued.status, 'queued');
+  await f.engine.handle('job_cancel', { jobId: queued.id });
+  await assert.rejects(readFile(join(f.engine.store.root, 'image-inputs', queued.id)), { code: 'ENOENT' });
+  await f.engine.handle('job_cancel', { jobId: first.id });
+  assert.equal((await finished(f.engine, first.id)).status, 'cancelled');
+  await closed.promise;
+  assert.equal(f.requests.length, 1);
+  assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
+  assert.deepEqual(await readdir(join(f.engine.store.state.settings.outputRoot, f.project.id, first.id, 'images')), []);
+  assert.equal((await f.engine.designStore.readContent(f.artifact.id)).revision, 1);
+  f.done();
+});
+
+test('concurrent reference staging preserves the thirty-job queue limit and cleans rejected inputs', { timeout: 30000 }, async t => {
+  const started = Promise.withResolvers();
+  const f = await fixture(t, ({ response }) => {
+    response.writeHead(200, { 'content-type': 'application/json' }); response.write('{"data":['); started.resolve();
+  });
+  await submit(f); await started.promise;
+  const results = await Promise.allSettled(Array.from({ length: 30 }, () => submit(f, { referenceImage: f.composition.layers[0].src })));
+  assert.equal(results.filter(item => item.status === 'fulfilled').length, 29);
+  const rejected = results.filter(item => item.status === 'rejected');
+  assert.equal(rejected.length, 1); assert.match(rejected[0].reason.message, /队列已满/);
+  assert.equal(f.engine.store.state.jobs.length, 30);
+  assert.equal((await readdir(join(f.engine.store.root, 'image-inputs'))).length, 29);
+  await f.engine.close();
+  assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
+  assert.equal(f.requests.length, 1);
+  f.done();
+});
+
+test('shutdown drains reference admission and deletes the staged input before releasing its writer lock', { timeout: 30000 }, async t => {
+  const staged = Promise.withResolvers(), resume = Promise.withResolvers();
+  const f = await fixture(t, undefined, { stageImageReference: async (src, path) => {
+    const reference = await storeImageReference(src, path);
+    staged.resolve(path); await resume.promise;
+    return reference;
+  } });
+  const pending = submit(f, { referenceImage: f.composition.layers[0].src });
+  const rejected = assert.rejects(pending, /关闭|维护/);
+  let closing, resumed = false;
+  try {
+    const path = await staged.promise;
+    assert.deepEqual(await readFile(path), f.images[0]);
+    const flush = f.engine.designStore.flush.bind(f.engine.designStore);
+    t.mock.method(f.engine.designStore, 'flush', async () => {
+      assert.equal(resumed, true, 'close must not flush or release while reference admission is paused');
+      await assert.rejects(readFile(path), { code: 'ENOENT' }, 'input deletion precedes the close flush');
+      return flush();
+    });
+    closing = f.engine.close();
+    closing.catch(() => {}); // Keep an early ordering assertion attached while the lock probe runs.
+    await assert.rejects(createEngine({ dataDir: f.engine.store.root }), /另一个 EAC 服务/, 'writer lock remains held until staged admission is drained');
+    assert.equal(f.engine.store.state.jobs.length, 0);
+  } finally { resumed = true; resume.resolve(); await rejected; await closing; }
+  assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
+  await f.reopen();
+  assert.equal(f.engine.store.state.jobs.length, 0);
+  assert.equal(f.requests.length, 0);
+  f.done();
+});
+
+test('service shutdown and interrupted restart dispose reference inputs while retaining honest job history', { timeout: 30000 }, async t => {
+  const started = Promise.withResolvers();
+  const f = await fixture(t, ({ response }) => {
+    response.writeHead(200, { 'content-type': 'application/json' }); response.write('{"data":['); started.resolve();
+  });
+  const first = await submit(f, { referenceImage: f.composition.layers[0].src });
+  await started.promise;
+  const second = await submit(f, { referenceImage: f.composition.layers[0].src });
+  await f.engine.close();
+  assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
+  // Simulate the persisted running/queued records and input files left by an abrupt process exit.
+  const interrupted = JSON.parse(await readFile(f.engine.store.file, 'utf8'));
+  for (const job of interrupted.jobs) {
+    job.status = job.id === first.id ? 'running' : 'queued';
+    delete job.finishedAt; delete job.error;
+    await writeFile(join(f.engine.store.root, 'image-inputs', job.id), f.images[0]);
+  }
+  await writeFile(join(f.engine.store.root, 'image-inputs', randomUUID()), f.images[0]); // A crash after staging but before job persistence.
+  await writeFile(join(f.engine.store.root, 'image-inputs', 'unrelated-note.txt'), 'keep');
+  await writeFile(f.engine.store.file, JSON.stringify(interrupted));
+  await f.reopen();
+  assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), ['unrelated-note.txt']);
+  for (const jobId of [first.id, second.id]) {
+    const job = await f.engine.handle('job_status', { jobId });
+    assert.equal(job.status, 'failed'); assert.match(job.error, /中断/); assert.ok(job.params.reference.sha256);
+  }
+  assert.equal(f.requests.length, 1);
+  assert.equal((await f.engine.designStore.readContent(f.artifact.id)).revision, 1);
+  f.done();
+});
+
+test('unsupported edit models fail honestly without falling back to generation or retaining source snapshots', { timeout: 30000 }, async t => {
+  const f = await fixture(t, ({ response }) => {
+    response.writeHead(404, { 'content-type': 'application/json' }); response.end('{"error":"fixture-image-secret unsupported edits"}');
+  });
+  const failed = await finished(f.engine, (await submit(f, { referenceImage: f.composition.layers[0].src })).id);
+  assert.equal(failed.status, 'failed'); assert.match(failed.error, /HTTP 404/);
+  assert.ok(!JSON.stringify(failed).includes('fixture-image-secret'));
+  assert.equal(f.requests.length, 1); assert.equal(f.requests[0].path, '/v1/images/edits');
+  assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
+  assert.equal((await f.engine.designStore.readContent(f.artifact.id)).revision, 1);
+  f.done();
+});
 
 test('image candidates use the real queue, HTTP, raster decoding, project ownership and persisted history', { timeout: 60000 }, async t => {
   const f = await fixture(t);
@@ -185,6 +390,85 @@ test('image settings remain write-only, validate atomically and reject unavailab
   await assert.rejects(submit(f), /设置/);
   assert.equal(f.engine.store.state.jobs.length, 0);
   assert.equal(f.requests.length, 0);
+  f.done();
+});
+
+test('real browser edits an unsaved reference image and adopts candidates with preserved timing, animation and old versions', { timeout: 90000 }, async t => {
+  const f = await fixture(t);
+  const app = await f.app(), browser = await f.browser();
+  const page = await browser.newPage({ viewport: { width: 1500, height: 1200 } });
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  page.setDefaultTimeout(10000);
+  await page.goto(`${app.url}/?view=design&panel=motion&project=${f.project.id}&artifact=${f.artifact.id}`);
+  await page.getByRole('button', { name: '图像候选', exact: true }).click();
+  await page.getByLabel('图像生成方式', { exact: true }).selectOption('edit');
+  await page.getByLabel('图像生成描述', { exact: true }).fill('Keep the reference layout and use blue');
+  await page.locator('.me-layer-name').filter({ hasText: '文字' }).click();
+  assert.equal(await page.getByRole('button', { name: '生成编辑候选', exact: true }).isDisabled(), true);
+  await page.getByText('请选择一个图片图层作为参考图', { exact: true }).waitFor();
+  await page.locator('.me-layers input[type=file]').setInputFiles({ name: 'draft-reference.png', mimeType: 'image/png', buffer: f.images[1] });
+  const blue = `data:image/png;base64,${f.images[1].toString('base64')}`;
+  await page.waitForFunction(src => document.querySelector('.me-image-reference img')?.src === src, blue);
+  assert.equal((await f.engine.designStore.readContent(f.artifact.id)).revision, 1, 'reference can come from an unsaved imported image');
+  await page.getByRole('button', { name: '生成编辑候选', exact: true }).click();
+  await page.locator('[data-image-candidate]').nth(1).waitFor();
+  assert.equal(f.requests.length, 1); assert.equal(f.requests[0].path, '/v1/images/edits');
+  assert.deepEqual(f.requests[0].image.bytes, f.images[1]);
+  assert.equal(await page.locator('[data-layer-id="picture"] img').getAttribute('src'), f.composition.layers[0].src);
+  const candidate = page.locator('[data-image-candidate]').nth(1);
+  await candidate.getByRole('button', { name: '预览候选 2', exact: true }).click();
+  await page.getByRole('figure', { name: '候选预览', exact: true }).waitFor();
+  assert.equal((await f.engine.designStore.readContent(f.artifact.id)).revision, 1);
+  await page.getByRole('button', { name: '关闭候选预览', exact: true }).click();
+  const draftKey = `eac:motion-draft:${f.project.id}:${f.artifact.id}`;
+  await candidate.getByRole('button', { name: '加入图层', exact: true }).click();
+  await page.waitForFunction(key => JSON.parse(sessionStorage.getItem(key))?.composition.layers.length === 4, draftKey);
+  const added = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)).composition, draftKey);
+  assert.equal(added.layers[3].src, blue); assert.deepEqual(added.layers[0], f.composition.layers[0]);
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await page.locator('.me-layer-name').filter({ hasText: '原图片' }).click();
+  await candidate.getByRole('button', { name: '替换所选图片', exact: true }).click();
+  await page.waitForFunction(src => document.querySelector('[data-layer-id="picture"] img')?.src === src, blue);
+  await page.waitForFunction(({ key, src }) => {
+    const composition = JSON.parse(sessionStorage.getItem(key))?.composition;
+    return composition?.layers.length === 3 && composition.layers[0].src === src;
+  }, { key: draftKey, src: blue });
+  const adopted = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)).composition, draftKey);
+  assert.equal(adopted.layers[0].src, blue);
+  assert.deepEqual({ ...adopted.layers[0], src: f.composition.layers[0].src }, f.composition.layers[0]);
+  assert.equal(adopted.layers.length, 3);
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  assert.equal(await page.locator('[data-layer-id="picture"] img').getAttribute('src'), f.composition.layers[0].src);
+  await page.getByRole('button', { name: '重做', exact: true }).click();
+  page.on('dialog', dialog => dialog.accept());
+  await page.reload();
+  await page.waitForFunction(src => document.querySelector('[data-layer-id="picture"] img')?.src === src, blue);
+  await page.getByRole('button', { name: '保存动效', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.me-toolbar [role=status]')?.textContent === 'v2');
+  const saved = await f.engine.designStore.readContent(f.artifact.id);
+  const composition = motionFromHtml(saved.content);
+  assert.deepEqual({ ...composition.layers[0], src: f.composition.layers[0].src }, f.composition.layers[0]);
+  assert.equal(composition.layers[0].src, blue);
+  assert.equal(motionFromHtml((await f.engine.designStore.readContent(f.artifact.id, 1)).content).layers[0].src, f.composition.layers[0].src);
+  await page.getByRole('button', { name: '图像候选', exact: true }).click();
+  await page.getByLabel('图像生成方式', { exact: true }).selectOption('edit');
+  await page.locator('.me-layer-name').filter({ hasText: '原图片' }).click();
+  await page.getByRole('button', { name: '锁定 原图片', exact: true }).click();
+  assert.equal(await page.locator('[data-image-candidate]').nth(1).getByRole('button', { name: '替换所选图片', exact: true }).isDisabled(), true);
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 1100 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.deepEqual(errors, []);
+  if (process.env.EAC_IMAGE_EVIDENCE) {
+    await mkdir(process.env.EAC_IMAGE_EVIDENCE, { recursive: true });
+    await page.screenshot({ path: join(process.env.EAC_IMAGE_EVIDENCE, 'reference-candidate-mobile.png'), fullPage: true });
+    await page.setViewportSize({ width: 1500, height: 1200 });
+    await page.screenshot({ path: join(process.env.EAC_IMAGE_EVIDENCE, 'reference-candidate-desktop.png'), fullPage: true });
+    await writeFile(join(process.env.EAC_IMAGE_EVIDENCE, 'reference-browser-receipt.json'), JSON.stringify({ fixtureProvider: true, cloudModelInvoked: false,
+      sourceFromUnsavedDraft: true, submittedImageBytesVerified: true, editingEndpoint: f.requests[0].path, generatedCandidates: 2,
+      noAutoAdoption: true, previewKeptOriginal: true, addLayerUndo: true, replacedOnlySrc: true, undoRedo: true, draftReload: true,
+      savedRevision: saved.revision, oldRevisionRetained: true, lockedLayerProtected: true, mobileNoOverflow: true, pageErrors: errors }, null, 2));
+  }
   f.done();
 });
 

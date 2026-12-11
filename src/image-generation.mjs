@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, readFile, writeFile, rename, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { probeMedia, runMediaProcess } from './media/index.mjs';
 
@@ -34,7 +34,9 @@ export function prepareImageGeneration(params = {}, settings) {
   const count = params.count ?? 2, size = params.size ?? '1024x1024';
   if (!Number.isInteger(count) || count < 1 || count > 4) throw new Error('每次生成 1 至 4 个候选');
   if (!sizes.has(size)) throw new Error('请选择支持的图像尺寸');
-  return { prompt: params.prompt.trim(), count, size, base: provider.base, model: provider.model };
+  if (params.referenceImage !== undefined) referenceBytes(params.referenceImage);
+  return { prompt: params.prompt.trim(), count, size, base: provider.base, model: provider.model,
+    ...(params.referenceImage !== undefined ? { referenceImage: params.referenceImage } : {}) };
 }
 async function limitedBytes(response, maximum, signal) {
   if (Number(response.headers.get('content-length')) > maximum) { await response.body?.cancel(); throw new Error('图像服务响应超过大小限制'); }
@@ -55,9 +57,37 @@ function rasterType(buffer) {
   if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'webp';
   throw new Error('服务未返回 PNG、JPEG 或 WebP 图片');
 }
+function referenceBytes(src) {
+  if (typeof src !== 'string' || src.length > 4 * 1024 * 1024 + 32) throw new Error('参考图须为不超过 3 MB 的嵌入图片');
+  const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(src);
+  if (!match) throw new Error('参考图仅支持嵌入的 PNG、JPEG、WebP 图片');
+  const bytes = Buffer.from(match[2], 'base64');
+  if (!bytes.length || bytes.length > maxImageBytes || bytes.toString('base64') !== match[2]) throw new Error('参考图的 base64 内容无效或超过 3 MB');
+  if (rasterType(bytes) !== match[1]) throw new Error('参考图内容与图片类型不符');
+  return bytes;
+}
+export async function storeImageReference(src, path) {
+  const bytes = referenceBytes(src);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
+  return { mime: `image/${rasterType(bytes)}`, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+}
+async function verifiedBytes(candidate, label = '候选图片') {
+  const info = await stat(candidate.path);
+  if (info.size !== candidate.bytes || info.size > maxImageBytes) throw new Error(`${label}已变化，请重新生成`);
+  const bytes = await readFile(candidate.path);
+  if (createHash('sha256').update(bytes).digest('hex') !== candidate.sha256) throw new Error(`${label}已变化，请重新生成`);
+  return bytes;
+}
+async function decodeRaster(path, signal) {
+  const metadata = await probeMedia(path, { signal });
+  if (!metadata.width || !metadata.height || metadata.width * metadata.height > 16 * 1024 * 1024) throw new Error('图片尺寸无效或超过 1600 万像素');
+  await runMediaProcess('ffmpeg', ['-nostdin', '-xerror', '-v', 'error', '-i', path, '-frames:v', '1', '-f', 'null', '-'], { signal, timeout: 30000 });
+  return metadata;
+}
 // Images are decoded before publication. A failed/aborted batch publishes no candidates.
 // Results stay in the existing job; generation never writes a design artifact or draft.
-export async function generateImageCandidates({ params, settings, outputDir, signal, request = fetch }) {
+export async function generateImageCandidates({ params, settings, outputDir, referencePath, signal, request = fetch }) {
   const checked = prepareImageGeneration(params, settings);
   if (checked.base !== params.base || checked.model !== params.model) throw new Error('图像服务设置已变化，请重新提交生成任务');
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(180000)].filter(Boolean));
@@ -66,10 +96,22 @@ export async function generateImageCandidates({ params, settings, outputDir, sig
   const stage = await mkdtemp(join(outputDir, '.stage-'));
   let published = false;
   try {
-    const response = await request(`${params.base}/images/generations`, {
+    const headers = settings.imageApiKey?.trim() ? { authorization: `Bearer ${settings.imageApiKey.trim()}` } : {};
+    let body;
+    if (params.reference) {
+      const bytes = await verifiedBytes({ ...params.reference, path: referencePath }, '参考图');
+      await decodeRaster(referencePath, deadline);
+      body = new FormData();
+      for (const [key, value] of Object.entries({ model: params.model, prompt: params.prompt, n: params.count, size: params.size })) body.set(key, String(value));
+      body.set('image', new Blob([bytes], { type: params.reference.mime }), `reference.${params.reference.mime.split('/')[1]}`);
+    } else {
+      headers['content-type'] = 'application/json';
+      body = JSON.stringify({ model: params.model, prompt: params.prompt, n: params.count, size: params.size });
+    }
+    deadline.throwIfAborted();
+    const response = await request(`${params.base}/images/${params.reference ? 'edits' : 'generations'}`, {
       method: 'POST', redirect: 'error', signal: deadline,
-      headers: { 'content-type': 'application/json', ...(settings.imageApiKey?.trim() ? { authorization: `Bearer ${settings.imageApiKey.trim()}` } : {}) },
-      body: JSON.stringify({ model: params.model, prompt: params.prompt, n: params.count, size: params.size })
+      headers, body
     });
     if (!response.ok) {
       await response.body?.cancel();
@@ -95,16 +137,15 @@ export async function generateImageCandidates({ params, settings, outputDir, sig
       const type = rasterType(bytes), id = randomUUID(), filename = `${id}.${type === 'jpeg' ? 'jpg' : type}`;
       const path = join(stage, filename);
       await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
-      const metadata = await probeMedia(path, { signal: deadline });
-      if (!metadata.width || !metadata.height || metadata.width * metadata.height > 16 * 1024 * 1024) throw new Error('候选图片尺寸无效或超过 1600 万像素');
-      await runMediaProcess('ffmpeg', ['-nostdin', '-xerror', '-v', 'error', '-i', path, '-frames:v', '1', '-f', 'null', '-'], { signal: deadline, timeout: 30000 });
+      const metadata = await decodeRaster(path, deadline);
       candidates.push({ id, path: join(outputDir, 'candidates', filename), mime: `image/${type}`, width: metadata.width, height: metadata.height,
         bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
     }
     deadline.throwIfAborted();
     await rename(stage, join(outputDir, 'candidates'));
     published = true;
-    return { candidates, model: params.model, prompt: params.prompt, size: params.size };
+    return { candidates, model: params.model, prompt: params.prompt, size: params.size,
+      ...(params.reference ? { reference: params.reference } : {}) };
   } catch (error) {
     // Fetch errors may contain endpoint URLs/credentials. The HTTP status above is safe;
     // provider bodies and transport causes never enter public job errors.
@@ -113,9 +154,6 @@ export async function generateImageCandidates({ params, settings, outputDir, sig
   } finally { if (!published) await rm(stage, { recursive: true, force: true }); }
 }
 export async function readImageCandidate(candidate) {
-  const info = await stat(candidate.path);
-  if (info.size !== candidate.bytes || info.size > maxImageBytes) throw new Error('候选图片已变化，请重新生成');
-  const bytes = await readFile(candidate.path);
-  if (createHash('sha256').update(bytes).digest('hex') !== candidate.sha256) throw new Error('候选图片已变化，请重新生成');
+  const bytes = await verifiedBytes(candidate);
   return { ...candidate, src: `data:${candidate.mime};base64,${bytes.toString('base64')}` };
 }

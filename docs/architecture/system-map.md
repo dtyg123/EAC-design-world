@@ -59,6 +59,9 @@ flowchart TD
   candidate batches remain in the existing Store job results; the engine validates
   project ownership and bytes before adoption. UI preview changes no artifact;
   explicit add/replace enters normal motion drafts, then saves immutable revisions.
+  Reference edits snapshot draft-image bytes into private job inputs; Store jobs
+  contain their metadata/hash only. The shared media runner validates input/output
+  rasters, terminal states/restart clean inputs, and HTTP cannot serve private inputs.
 - Maintenance: HTTP/host adapters delegate to maintenance, feed, updater and reload
   lifecycles. Signed remote updates, trusted local packages and host cache reload
   remain different contracts; no generic transaction facade was added.

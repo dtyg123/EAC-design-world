@@ -2,7 +2,7 @@
 // 'proper-lockfile' import would break existing installs until a manual npm install.
 import lockfile from '../vendor/eac-runtime/proper-lockfile.cjs';
 import { browserLaunchOptions } from './browser.mjs';
-import { mkdir, mkdtemp, open, readFile, writeFile, realpath, stat, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, writeFile, readdir, realpath, stat, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { resolve, join, extname, basename, relative, isAbsolute } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -18,7 +18,7 @@ import { productionInstructions } from './tools.mjs';
 import { localVoiceCapability } from './local-voice.mjs';
 import { validateClipMotion } from './clip-motion.mjs';
 import { motionFromHtml, motionToHtml } from './motion-composition.mjs';
-import { generateImageCandidates, imageGenerationStatus, prepareImageGeneration, readImageCandidate, validateImageSettings } from './image-generation.mjs';
+import { generateImageCandidates, imageGenerationStatus, prepareImageGeneration, readImageCandidate, storeImageReference, validateImageSettings } from './image-generation.mjs';
 import { prepareShotPlan, planFingerprint, renderFingerprint, readProductionBoard,
   assembleShotPlan, requireProductionTimeline, reviewProduction } from './production.mjs';
 
@@ -171,7 +171,7 @@ async function acquireWriterLock(directory) {
   }
 }
 
-export async function createEngine({ dataDir, transcribeMedia: suppliedTranscriber } = {}) {
+export async function createEngine({ dataDir, transcribeMedia: suppliedTranscriber, stageImageReference = storeImageReference } = {}) {
   const store = new Store(dataDir);
   await mkdir(store.root, { recursive: true });
   const directory = await realpath(store.root);
@@ -179,11 +179,16 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
   let designStore;
   try {
     await store.init();
+    // Store.init has marked interrupted jobs failed; no input from the old process is live.
+    const imageInputs = join(store.root, 'image-inputs');
+    const inputs = await readdir(imageInputs, { withFileTypes: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+    for (const input of inputs) if (input.isFile() && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(input.name)) await rm(join(imageInputs, input.name));
     designStore = await new DesignStore(join(store.root, 'design')).init();
   } catch (error) { await release(); throw error; }
   let closing;
   const controllers = new Map();
   const uploadControllers = new Map();
+  const imageSubmissions = new Set();
   let pumping = false;
   let scheduled = false;
   let closed = false;
@@ -352,6 +357,10 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
     await mkdir(directory, { recursive: true });
     return join(directory, filename);
   }
+  function imageReferencePath(job) { return join(store.root, 'image-inputs', job.id); }
+  async function discardImageReference(job) {
+    if (job.params?.reference) await rm(imageReferencePath(job), { force: true });
+  }
   async function updateProgress(job, progress, stage) {
     const current = store.state.jobs.find((item) => item.id === job.id) || job;
     current.progress = Math.min(0.99, Math.max(current.progress || 0, progress));
@@ -360,7 +369,11 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
   }
   async function runJob(job, signal) {
     const params = job.params || {};
-    if (job.type === 'image-generate') return generateImageCandidates({ params, settings: { ...store.state.settings }, outputDir: await jobOutput(job, 'images'), signal });
+    if (job.type === 'image-generate') {
+      const settings = { ...store.state.settings };
+      try { return await generateImageCandidates({ params, settings, outputDir: await jobOutput(job, 'images'), referencePath: imageReferencePath(job), signal }); }
+      finally { await discardImageReference(job); }
+    }
     if (job.type === 'render-motion') {
       const source = await designStore.readContent(params.artifactId, params.revision);
       if (source.projectId !== job.projectId) throw new Error('动效文件不属于此设计项目');
@@ -809,6 +822,8 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
     async canServeFile(file) {
       try {
         const target = await realpath(resolve(file));
+        const imageInputs = await realpath(join(store.root, 'image-inputs')).catch(() => join(store.root, 'image-inputs'));
+        if (childOf(imageInputs, target)) return false;
         const output = await realpath(resolve(store.state.settings.outputRoot)).catch(() => resolve(store.state.settings.outputRoot));
         return childOf(output, target) || store.state.projects.some((p) => p.assets.some((a) => a.path === target));
       } catch { return false; }
@@ -997,10 +1012,30 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
           if (args.type === 'produce' && project.production) throw new Error('分镜项目请按已确认的方案生成时间线，再分别提交旁白、配乐与渲染任务');
           if (store.state.jobs.filter((j) => ['queued', 'running'].includes(j.status)).length >= 30) throw new Error('任务队列已满');
           const job = { id: randomUUID(), projectId: args.projectId, type: args.type, params: structuredClone(args.params || {}), status: 'queued', progress: 0, createdAt: new Date().toISOString() };
-          store.state.jobs.unshift(job);
-          await store.save();
-          schedule();
-          return structuredClone(job);
+          const input = job.type === 'image-generate' ? job.params.referenceImage : undefined;
+          const submission = input !== undefined ? Promise.withResolvers() : null;
+          if (submission) imageSubmissions.add(submission.promise);
+          try {
+            if (submission) {
+              delete job.params.referenceImage;
+              try { job.params.reference = await stageImageReference(input, imageReferencePath(job)); }
+              catch (error) { await rm(imageReferencePath(job), { force: true }); throw error; }
+              // Staging yields: concurrent requests, close or maintenance may have changed admission.
+              if (closed || (typeof maintenanceMode === 'function' ? maintenanceMode() : maintenanceMode)) {
+                await discardImageReference(job); throw new Error('EAC 服务已关闭或正在维护，请稍后重新提交');
+              }
+              if (store.state.jobs.filter(item => ['queued', 'running'].includes(item.status)).length >= 30) {
+                await discardImageReference(job); throw new Error('任务队列已满');
+              }
+            }
+            store.state.jobs.unshift(job);
+            try { await store.save(); }
+            catch (error) { await discardImageReference(job); throw error; }
+            schedule();
+            return structuredClone(job);
+          } finally {
+            if (submission) { submission.resolve(); imageSubmissions.delete(submission.promise); }
+          }
         }
         case 'job_status': {
           const job = store.state.jobs.find((j) => j.id === args.jobId);
@@ -1012,7 +1047,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
           if (!job) throw new Error('任务不存在');
           const controller = controllers.get(job.id);
           if (controller) controller.abort(new Error('用户取消了任务'));
-          else if (job.status === 'queued') { job.status = 'cancelled'; job.finishedAt = new Date().toISOString(); await store.save(); }
+          else if (job.status === 'queued') { job.status = 'cancelled'; job.finishedAt = new Date().toISOString(); await discardImageReference(job); await store.save(); }
           return structuredClone(job);
         }
         case 'template_read': {
@@ -1119,8 +1154,10 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
           stream.destroy?.();
         }
         try {
+          await Promise.allSettled([...imageSubmissions]);
           await Promise.allSettled([...uploadControllers.keys()]);
           await pumpTask;
+          for (const job of store.state.jobs) if (job.type === 'image-generate') await discardImageReference(job);
           await designStore.flush();
           await store.save();
         } finally { await release(); }
