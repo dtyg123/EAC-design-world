@@ -174,7 +174,7 @@ async function acquireWriterLock(directory) {
   }
 }
 
-export async function createEngine({ dataDir, transcribeMedia: suppliedTranscriber, stageImageReference = storeImageReference, videoGenerationOptions = {}, modelCatalogOptions = {} } = {}) {
+export async function createEngine({ dataDir, transcribeMedia: suppliedTranscriber, stageImageReference = storeImageReference, videoGenerationOptions = {}, modelCatalogOptions = {}, falGenerationOptions = {} } = {}) {
   const store = new Store(dataDir);
   await mkdir(store.root, { recursive: true });
   const directory = await realpath(store.root);
@@ -381,7 +381,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
       job.videoOutputDir = await jobOutput(job, 'video-generation');
       await store.save();
       return generateVideoCandidate({ ...videoGenerationOptions, params,
-        settings, outputDir: job.videoOutputDir, signal,
+        settings, outputDir: job.videoOutputDir, signal, falOptions: falGenerationOptions,
         onRemote: async remote => {
           job.remote = remote;
           await updateProgress(job, Math.min(0.95, remote.progress / 100), `视频生成：${remote.status}`);
@@ -389,7 +389,8 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
     }
     if (job.type === 'image-generate') {
       const settings = { ...store.state.settings };
-      try { return await generateImageCandidates({ params, settings, outputDir: await jobOutput(job, 'images'), referencePath: imageReferencePath(job), signal }); }
+      try { return await generateImageCandidates({ params, settings, outputDir: await jobOutput(job, 'images'), referencePath: imageReferencePath(job), signal,
+        falOptions: falGenerationOptions, onRemote: async remote => { job.remote = remote; await updateProgress(job, Math.min(0.95, remote.progress / 100), `图像生成：${remote.status}`); } }); }
       finally { await discardImageReference(job); }
     }
     if (job.type === 'render-motion') {

@@ -366,3 +366,26 @@ transcripts remain in Git at `830003b`; this file keeps decisions and their limi
 - Reject a second gateway/database, arbitrary refresh URLs or request credentials,
   implicit generation/adoption, environment credential fallback and claims of native
   all-provider parity. Formal checks and real-fixture limits are in progress.md.
+
+## ADR-027 — Native fal profiles extend existing generation jobs
+
+- Independently implement official fal catalog/queue contracts, consulting only
+  official docs and pinned reference README/user documentation. No reference code,
+  SDK, tests, assets, dependencies or runtime is introduced.
+- Keep image/video settings, write-only keys, queue, persistence, media validation
+  and adoption. The fal preset selects the queue base; its public directory is
+  queried anonymously. Directory categories discover IDs, not a common input schema.
+- Reviewed FLUX Schnell and Wan 2.5 profiles define paid requests. Unsupported IDs
+  fail before submission. Wan uses string duration 5/10 and 720p/aspect controls;
+  retain actual decoded dimensions, with no fake resize/trim. Compatible protocols
+  and their reference-edit contract remain separate.
+- Send Key authentication only to the canonical queue origin. Validate task IDs,
+  owner/app query URLs, 202 and terminal errors. Persist original remote IDs; bound
+  JSON/media and suppress provider diagnostics. Restrict CDN domains/bucket, reject
+  redirects and never forward provider credentials to public files or catalogs.
+- Do not silently repeat paid POSTs. Cancellation/close stops local work and cleans
+  stages; remote cancellation/recovery remains explicit future work. Keep actual
+  failures, failed fixtures and original projects/drafts.
+- Reject a schema-guessing universal gateway, implicit paid failover/adoption,
+  arbitrary output hosts or fabricated media properties. Cloud credits/quality and
+  other providers remain unverified. Executed evidence is recorded in progress.md.

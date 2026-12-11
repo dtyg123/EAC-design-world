@@ -40,10 +40,10 @@ export default function GenerationModels({ kind, settings, draft, onSet, onProvi
     <div className="form-row"><label>搜索{label}模型<input aria-label={`搜索${label}模型`} value={query} onChange={event => setQuery(event.target.value)} /></label>
       <label>从目录选择{label}模型<select aria-label={`${label}目录模型`} value={selected} disabled={busy || refreshing || !data}
         onChange={event => onSet(`${kind}Model`, event.target.value)}>
-        <option value="">请选择模型</option>{visible.map(item => <option key={item.id} value={item.id}>{item.id}{item.source === 'preset' ? ' · 服务预设' : item.source === 'selected' ? ' · 当前填写' : ''}</option>)}
+        <option value="">请选择模型</option>{visible.map(item => <option key={item.id} value={item.id}>{item.id}{item.supported === true ? ' · 已适配' : item.supported === false ? ' · 尚未适配' : ''}{item.source === 'preset' ? ' · 服务预设' : item.source === 'selected' ? ' · 当前填写' : ''}</option>)}
       </select></label></div>
     <p className="muted" role="status">{dirty ? '保存设置后可刷新目录' : data?.refreshedAt ? `${label}目录已刷新 · ${data.models.filter(item => item.source === 'catalog').length} 个模型` : '尚未刷新；可从服务预设选择或手动填写模型 ID'}</p>
-    <p className="muted">目录不声明生成能力，选择后仍需保存设置。切换服务商会清除原密钥，填写新密钥后保存。</p>
+    <p className="muted">目录不代表账户可调用；fal 仅开放已适配模型，选择后仍需保存设置。切换服务商会清除原密钥，填写新密钥后保存。</p>
     {error && <p className="inline-error" role="alert">{error}</p>}
   </div>;
 }

@@ -24,7 +24,7 @@ export default function MotionImages({ projectId, selected, editable, onUse, not
   }, [projectId, request]);
   const generate = async event => {
     event.preventDefault();
-    if (operation.current || !data?.provider.available || !prompt.trim() || (mode === 'edit' && (!editable || selected?.type !== 'image'))) return;
+    if (operation.current || !data?.provider.available || !prompt.trim() || (mode === 'edit' && (!editable || selected?.type !== 'image' || data?.provider.edits === false))) return;
     operation.current = true; setBusy(true); setError('');
     try {
       await api('/jobs', { method: 'POST', body: { projectId, type: 'image-generate', params: { prompt, count, size,
@@ -52,14 +52,15 @@ export default function MotionImages({ projectId, selected, editable, onUse, not
   return <section className="me-images" aria-label="图像候选">
     <form onSubmit={generate}>
       <h3>生成候选图片</h3>
-      <label>生成方式<select aria-label="图像生成方式" value={mode} onChange={event => setMode(event.target.value)}><option value="generate">文字生成</option><option value="edit">参考所选图片编辑</option></select></label>
+      <label>生成方式<select aria-label="图像生成方式" value={mode} onChange={event => setMode(event.target.value)}><option value="generate">文字生成</option><option value="edit" disabled={data?.provider.edits === false}>参考所选图片编辑</option></select></label>
       {mode === 'edit' && (selected?.type === 'image' ? <figure className="me-image-reference" aria-label="参考图"><img src={selected.src} alt={`参考图：${selected.name}`} /><figcaption>{selected.name}</figcaption></figure> : <p role="status">请选择一个图片图层作为参考图</p>)}
       <label>{mode === 'edit' ? '编辑要求' : '画面描述'}<textarea aria-label="图像生成描述" rows={3} maxLength={4000} required value={prompt} onChange={event => setPrompt(event.target.value)} placeholder={mode === 'edit' ? '描述要保留的内容，以及要修改的部分' : '描述主体、构图、色彩和风格'} /></label>
       <div className="me-field-grid"><label>候选数量<select aria-label="图像候选数量" value={count} onChange={event => setCount(Number(event.target.value))}>{[1, 2, 3, 4].map(n => <option key={n} value={n}>{n} 张</option>)}</select></label>
         <label>生成尺寸<select aria-label="图像生成尺寸" value={size} onChange={event => setSize(event.target.value)}><option value="1024x1024">方形 1024 × 1024</option><option value="1536x1024">横向 1536 × 1024</option><option value="1024x1536">竖向 1024 × 1536</option></select></label></div>
-      <button className="button primary" type="submit" disabled={busy || !data?.provider.available || !prompt.trim() || (mode === 'edit' && (!editable || selected?.type !== 'image'))}>{mode === 'edit' ? '生成编辑候选' : '生成图像候选'}</button>
+      <button className="button primary" type="submit" disabled={busy || !data?.provider.available || !prompt.trim() || (mode === 'edit' && (!editable || selected?.type !== 'image' || data?.provider.edits === false))}>{mode === 'edit' ? '生成编辑候选' : '生成图像候选'}</button>
       <p className="muted me-hint">{data?.provider.available ? `模型：${data.provider.model}。请求发送到已配置服务，费用由该服务计收。` : data?.provider.detail || '正在读取图像服务配置…'}</p>
       {!data?.provider.available && <a href="/?view=settings" target="_blank" rel="noreferrer">打开图像服务设置</a>}
+      {data?.provider.edits === false && <p role="status">当前 fal 模型仅支持文字生成，不支持参考图编辑。</p>}
       {mode === 'edit' && <p className="muted me-hint">提交时的原图会发送到已配置服务，模型须支持参考图编辑。生成不会修改原图；选择候选后再采纳。</p>}
       <p className="muted me-hint">候选仅供预览，采纳后进入草稿。替换保留所选图片的时间、大小、位置和关键帧；保存后创建新版本。</p>
       {selected?.type === 'image' && <p className="me-hint">替换目标：{selected.name}{selected.locked ? '（已锁定）' : ''}</p>}

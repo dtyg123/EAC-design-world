@@ -216,15 +216,15 @@ endpoints. Generic HTTP tool dispatch remains closed to this mutating operation.
 No second project store, scheduler or provider gateway is introduced.
 
 This independently implements text-to-video candidates for the chosen protocol;
-first-frame input, multi-reference video, native provider protocols and all-model
-parity are not implemented. Compatible-service directories are described below. Tests use an explicitly labeled local fixture with real MP4
+first-frame input, multi-reference video and all-model parity are not implemented.
+The native fal extension and compatible-service directories are described below. Tests use an explicitly labeled local fixture with real MP4
 decoding and Chromium. Cloud model acceptance needs the user's configured service.
 
 
 ## Service presets and model directories
 
 Settings has independent image/video provider selectors for OpenAI, a custom
-OpenAI-compatible connection, and a local compatible service. Choosing a provider
+OpenAI-compatible connection, a local compatible service and fal.ai. Choosing a provider
 fills its API base and clears the old model/key draft. Manually changing a service
 address also clears the old key; type the new credential before saving. This avoids
 silently forwarding one service's saved credential to another. Untouched settings
@@ -265,11 +265,61 @@ POST `/api/generation/models` explicitly refreshes it. The mixed tool is conserv
 mutating and is excluded from generic HTTP dispatch. Preset selection and default
 model changes remain explicit Settings saves; no automatic paid failover occurs.
 
-This is a directory for the Images/Videos-compatible connections already supported
-by EAC. fal.ai/Atlas/WaveSpeed native requests and public-directory formats, multiple
-saved connections per modality, environment-key fallback, local agent image login,
-and remote music/TTS model routes remain separate work. These are not hidden behind
-compatible presets or claimed operational from a model name.
+Compatible services retain their existing protocols. Atlas/WaveSpeed, multiple
+saved connections, environment-key fallback, local agent image login and remote
+music/TTS remain separate work. A model name does not establish compatibility.
+
+## fal.ai native generation
+
+Select **fal.ai** separately for image/video in Settings. The saved base is
+`https://queue.fal.run`; changing the base still clears the previous key. Refresh
+uses the public `https://api.fal.ai/v1/models` without credentials, filtered to active
+`text-to-image` or `text-to-video` models. Pass the opaque `next_cursor` as `cursor`;
+validate required pagination fields, endpoint path segments and existing limits.
+Version segments such as `v2.2-a14b` are legal; `.`/`..` segments are not. Incomplete
+responses fail without replacing old catalogs. Only validated IDs are cached.
+
+Directory choices show **已适配** / **尚未适配**. Only reviewed profiles can generate:
+
+| Model | Inputs | Existing result flow |
+| --- | --- | --- |
+| `fal-ai/flux/schnell` | Text, 1–4 candidates, existing 1024/1536 dimensions, native `image_size`/`num_images`, PNG output | Image queue, bounded download/decode, preview, explicit add/replace into normal motion drafts and immutable revisions |
+| `fal-ai/wan-25-preview/text-to-video` | Prompt up to 1500 characters, 5/10 seconds, `720p-16:9` or `720p-9:16`, native string duration/resolution/aspect | Video queue, staged H.264 MP4, preview/download, explicit hash/revision-checked import to the same project |
+
+The video UI displays **720p · 16:9 / 9:16**; actual width/height/duration come from
+the downloaded file. Validate aspect within 1%, duration within 0.25 seconds and
+bounded dimensions (160–3840 each side, at most 3840×2160 pixels); native fal also
+rejects non-square pixel/rotation metadata. Existing compatible
+services retain exact requested-pixel checks and 4/8/12 seconds. No resize or trim
+manufactures a successful candidate.
+
+`src/fal-generation.mjs` owns native JSON/Key requests and reviewed profiles only.
+Submit to the full endpoint path; poll status/result under `owner/app/requests/:id`.
+Returned task URLs must match the owned task. Polling accepts 202, validates task IDs
+and known states, and rejects terminal `error/error_type`; `COMPLETED` alone does not
+prove success. The original engine job persists remote ID/status. Paid POSTs are
+never silently retried after a lost response.
+
+Media downloads carry no fal key, reject redirects and allow HTTPS only on
+`fal.media`/subdomains or the documented `storage.googleapis.com/falserverless/`
+bucket. Private CDN ACL tokens and arbitrary media hosts are unsupported. Existing
+limits apply: 3 MB/image and a three-minute image deadline; 256 MB/video and a
+twenty-minute video deadline. Failures and local cancellation publish no candidate.
+Local cancellation does not request or promise remote cancellation/refunds.
+Interrupted tasks keep IDs and fail visibly; GET retries and explicit recovery are
+separate work. The existing queue, persistence and adoption remain authoritative.
+
+FLUX reference edits, first-frame/multiple-reference video, all fal models, cloud
+music/TTS, Atlas/WaveSpeed and multiple saved accounts remain unimplemented. Actual
+anonymous catalog reads are verified; generation uses an explicit local fixture
+with real FFmpeg and Chromium. Cloud authorization, credits and quality require a
+configured fal key.
+
+Public contracts: [models](https://fal.ai/docs/platform-apis/v1/models),
+[queue](https://fal.ai/docs/documentation/model-apis/inference/queue),
+[FLUX](https://fal.ai/models/fal-ai/flux/schnell/api),
+[Wan](https://fal.ai/models/fal-ai/wan-25-preview/text-to-video/api).
+
 ## Timeline collaboration
 
 The video workspace now has a right-hand **Review** panel: select a time range,

@@ -24,6 +24,10 @@ flowchart TD
   Videos --> GenerationHTTP
   Engine --> Models[Provider presets and model directories]
   Models --> GenerationHTTP
+  Images --> Fal[Native fal queue and profiles]
+  Videos --> Fal
+  Models --> Fal
+  Fal --> GenerationHTTP
   UI --> Composition
   Media --> Motion
   HTTP --> Maintenance[Maintenance / signed updates]
@@ -56,7 +60,7 @@ flowchart TD
   the job queue. UI owns drafts only. Media reads validated job/project inputs and
   publishes accepted outputs; it does not take over persisted project ownership.
   Generated video candidates stay in existing queue jobs until explicitly adopted.
-  The adapter calls a configured Videos-compatible service, persists remote ID/status,
+  The adapter calls a configured Videos-compatible or native fal service, persists remote ID/status,
   streams bounded downloads into stages and probes/decodes them with the media runner.
   Adoption checks candidate ownership/hash and the current project revision, then
   uses normal asset import; it does not automatically change the timeline. UI guards
@@ -77,8 +81,10 @@ flowchart TD
 - Generation settings: engine model-directory operations own cached IDs in the same
   Store, keyed by modality/destination/credential identity. UI owns connection/model
   drafts and explicit saves; stale responses and failed catalogs cannot change the
-  selected model or projects. This lists compatible services and is not a universal
-  provider gateway or proof of model permissions/capabilities.
+  selected model or projects. fal lists public models anonymously and uses explicit
+  reviewed profiles for generation; compatible services retain existing protocols.
+  Native fal is below the image/video adapters, never a second queue or persistence
+  authority. Catalog membership is not proof of model permission or quota.
 - Maintenance: HTTP/host adapters delegate to maintenance, feed, updater and reload
   lifecycles. Signed remote updates, trusted local packages and host cache reload
   remain different contracts; no generic transaction facade was added.

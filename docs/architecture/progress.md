@@ -11,7 +11,7 @@ Windows: Node 26.7.0, npm 11.19.0, Python 3.12; FFmpeg/FFprobe
 
 - [Canonical implementations](canonical-implementations.md): what callers reuse.
 - [System map](system-map.md): ownership and dependency rules; [audit inventory](audit-inventory.md): B01–B22.
-- [Decisions](decisions.md): ADR-001–026 and rejected alternatives; [backlog](backlog.md): A01–A40 status/next steps.
+- [Decisions](decisions.md): ADR-001–027 and rejected alternatives; [backlog](backlog.md): A01–A41 status/next steps.
 - [Before/after](before-after.md): observable changes; [Agent trials](agent-trials.md): three fresh plans/four rejection probes.
 
 A15 checked `c05937c` plus caller/test edits later committed as `830003b`; only docs changed afterward.
@@ -994,6 +994,85 @@ compatible configuration. Prior first-frame/masks/realtime/publishing and histor
 A28/A29/A32 limits stay open. Reference and experiment helpers are deleted after
 use; official failure logs/data remain outside the checkout. No merge/release/server
 deployment is authorized by this increment.
+
+
+## 2026-12-11 — Native fal catalog and generation adapters
+
+Independently implemented the official fal model search and queue protocols below
+the existing image/video adapters, on `feat/native-motion-editor` after `d8075bc`.
+Only pinned OpenMotion README/user docs and official fal API/OpenAPI were read; no
+upstream implementation, SDK, test, asset, dependency or runtime was imported.
+ADR-027 / A41 and the motion guide specify profiles and limits.
+
+Anonymous public-catalog reads returned 183 image and 116 video IDs, including
+FLUX Schnell and Wan 2.5. A real initial read rejected legal dotted version IDs;
+the path-segment validator now accepts versions and still rejects traversal.
+Public-catalog-before-id-fix.json, public-model-id-audit.log and public-catalog.json
+preserve the before/after observations without credentials or cloud generation.
+
+Wan uses its actual 5/10-second string duration and 720p/aspect inputs; UI does not
+promise fixed pixels. Actual decoded dimensions are bounded and retained, with
+ratio/duration checks and rejection of non-square/rotated video. Existing compatible
+requests keep 4/8/12 seconds and exact pixels. FLUX remains text-only; unknown fal
+profiles fail before paid submission. Provider keys go only to canonical queue
+requests, never directory/media downloads. Existing queue/Store/media/adoption
+authorities remain intact.
+
+| Executed check | Result | Evidence |
+| --- | --- | --- |
+| npm ci / final build | Passed; package/lock unchanged, four prior advisories retained | npm-ci.log, build-final.log |
+| Architecture | 104 modules / 525 imports / 0 cycles / 0 violations | architecture-final.log |
+| Final Node 26.7.0 npm test | 662 total / 649 passed / 0 failed / 13 original skips / 0 cancelled | full-final.log |
+| Node 22.23.5 fal/catalog/video/images/native/MCP/secrets/request suites | 82/82; no failures/skips/cancellations | node22-final.tap |
+| Reviewed fal and catalog focused checks | 18/18 | reviewed-focused.tap |
+| Missing-pagination old-code negative control | 1 total / 0 passed / 1 expected failure | review-red.tap |
+| Actual anonymous public catalog | 183 image / 116 video IDs, both adapted models present; no key/generation | public-catalog.json |
+| Chromium fixture acceptance | Model selection/save, native payload/auth, real decoded previews, explicit adoption, 390px, no page errors | fal-browser-receipt.json, fal-browser-*.png |
+
+
+Read-only review found missing required fal pagination metadata could replace an
+old complete cache. The old-code negative control failed 1/1 as expected; the
+repair rejects incomplete/contradictory pagination and regression verifies old
+cache preservation through restart. Final static review found no residual blocker
+in its stated scope, but did not execute tests.
+
+Earlier new browser tests had incorrect selectors/response expectations; retained
+logs fal-first.tap, fal-second.tap and fal-third.tap and their failure directories
+record those failures. The corrected test follows actual artifact selection and
+HTTP 201 rather than changing production behavior or adding waits/retries.
+
+The preceding d8075bc macOS CI completed with 625 passed, 0 failed, 5 cancelled and
+22 skips: the directory timeout mock awaited only an unreferenced AbortSignal
+timer, allowing event-loop completion. Its original local Windows/Node22 focused
+run passed, so it is not claimed as a local reproduction. Replacing the bare mock
+with an owned local HTTP request/server retains the 1ms deadline and rejection;
+ci-catalog-macos.log and ci-timeout-observation.json retain the distinction. The same preceding Windows run completed 652/636/3/13 (zero cancelled):
+export-ui timeline-save confirmation timed out; a ProductionBoard draft-refresh
+assertion and its parent failed. Raw logs remain in ci-catalog-windows.log; causes
+are not established by this local pass. New remote platform acceptance still
+depends on the current PR checks. The earlier
+0628ae1 Windows stdio failure remains in the prior catalog receipt. Historical
+A28 PNG capture, A29 desktop length, A32 cancellation and Store B14/B15 are not
+repaired or reclassified by this work.
+
+Actual original runtime restarted from PID 23932 to 15112 at the same data directory.
+Five video projects, one design project, Review revision 6 and settings remained
+byte-for-byte equivalent as JSON values. Actual Settings verified both fal presets,
+cleared credential drafts, unsaved-refresh disablement and 390px layout with zero
+write requests/page errors; the served bundle matches the tested final build.
+The helper first asserted options before async catalog completion; it now waits
+for the actual option attachment, without a delay/product workaround. The receipt
+retains this distinction. No reauthenticated DSH or native Qt acceptance occurred.
+
+Evidence: `C:/Users/Administrator/.local/share/opencode/files/docs/eac-fal-2026-12-11T13-20-26-476Z/`. Source SHA256 values tie final tests
+to the submitted code; reference/helper paths are outside the repository and
+removed after their hashes and formal receipts are saved. Retain failed fixtures.
+
+Cloud generation was not invoked: no live fal key is configured. API authorization,
+credits and quality require a configured account. Only FLUX Schnell and Wan 2.5
+profiles are implemented; remote cancellation/recovery, private CDN ACL, all-model
+schemas, Atlas/WaveSpeed, multiple accounts, music/TTS, video first-frame and
+multiple-reference inputs remain open. No merge, release or server deployment.
 
 ## Retained failures and diagnostic limits
 

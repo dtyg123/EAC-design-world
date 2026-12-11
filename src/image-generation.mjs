@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { probeMedia, runMediaProcess } from './media/index.mjs';
 import { generationUrl as imageUrl, loopbackUrl as loopback, limitedBytes } from './generation-http.mjs';
+import { isFalBase, falProfile, generateFalMedia } from './fal-generation.mjs';
 
 const maxImageBytes = 3 * 1024 * 1024;
 const sizes = new Set(['1024x1024', '1536x1024', '1024x1536']);
@@ -15,6 +16,8 @@ export function validateImageSettings(settings) {
 }
 export function imageGenerationStatus(settings) {
   const { base, model } = validateImageSettings(settings);
+  if (isFalBase(base)) return { base, model, available: Boolean(settings.imageApiKey?.trim() && falProfile(model, 'image')),
+    detail: !falProfile(model, 'image') ? '请选择已适配的 fal 图像模型（FLUX Schnell）' : !settings.imageApiKey?.trim() ? '请在设置中填写 fal API Key' : '已配置 fal 图像服务', provider: 'fal', edits: false };
   const available = Boolean(base && model && (settings.imageApiKey?.trim() || loopback(new URL(base))));
   return { base, model, available, detail: available ? '已配置图像生成服务' : '请在设置中填写图像 API 地址、模型与密钥；本机服务可不填密钥' };
 }
@@ -26,6 +29,7 @@ export function prepareImageGeneration(params = {}, settings) {
   if (!Number.isInteger(count) || count < 1 || count > 4) throw new Error('每次生成 1 至 4 个候选');
   if (!sizes.has(size)) throw new Error('请选择支持的图像尺寸');
   if (params.referenceImage !== undefined) referenceBytes(params.referenceImage);
+  if (isFalBase(provider.base) && (params.referenceImage !== undefined || params.reference)) throw new Error('当前 fal 图像模型仅支持文字生成，尚不支持参考图编辑');
   return { prompt: params.prompt.trim(), count, size, base: provider.base, model: provider.model,
     ...(params.referenceImage !== undefined ? { referenceImage: params.referenceImage } : {}) };
 }
@@ -65,7 +69,7 @@ async function decodeRaster(path, signal) {
 }
 // Images are decoded before publication. A failed/aborted batch publishes no candidates.
 // Results stay in the existing job; generation never writes a design artifact or draft.
-export async function generateImageCandidates({ params, settings, outputDir, referencePath, signal, request = fetch }) {
+export async function generateImageCandidates({ params, settings, outputDir, referencePath, signal, request = fetch, falOptions = {}, onRemote }) {
   const checked = prepareImageGeneration(params, settings);
   if (checked.base !== params.base || checked.model !== params.model) throw new Error('图像服务设置已变化，请重新提交生成任务');
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(180000)].filter(Boolean));
@@ -74,30 +78,36 @@ export async function generateImageCandidates({ params, settings, outputDir, ref
   const stage = await mkdtemp(join(outputDir, '.stage-'));
   let published = false;
   try {
-    const headers = settings.imageApiKey?.trim() ? { authorization: `Bearer ${settings.imageApiKey.trim()}` } : {};
-    let body;
-    if (params.reference) {
-      const bytes = await verifiedBytes({ ...params.reference, path: referencePath }, '参考图');
-      await decodeRaster(referencePath, deadline);
-      body = new FormData();
-      for (const [key, value] of Object.entries({ model: params.model, prompt: params.prompt, n: params.count, size: params.size })) body.set(key, String(value));
-      body.set('image', new Blob([bytes], { type: params.reference.mime }), `reference.${params.reference.mime.split('/')[1]}`);
-    } else {
-      headers['content-type'] = 'application/json';
-      body = JSON.stringify({ model: params.model, prompt: params.prompt, n: params.count, size: params.size });
-    }
-    deadline.throwIfAborted();
-    const response = await request(`${params.base}/images/${params.reference ? 'edits' : 'generations'}`, {
-      method: 'POST', redirect: 'error', signal: deadline,
-      headers, body
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new Error(`图像生成服务返回 HTTP ${response.status}，请检查服务配置或额度`);
-    }
-    const raw = await limitedBytes(response, 18 * 1024 * 1024, deadline);
     let payload;
-    try { payload = JSON.parse(raw.toString('utf8')); } catch { throw new Error('图像服务未返回有效 JSON'); }
+    const nativeFal = isFalBase(params.base);
+    if (nativeFal) {
+      const result = await generateFalMedia({ ...falOptions, kind: 'image', params, key: settings.imageApiKey.trim(), signal: deadline, onRemote });
+      payload = { data: result.images };
+    } else {
+      const headers = settings.imageApiKey?.trim() ? { authorization: `Bearer ${settings.imageApiKey.trim()}` } : {};
+      let body;
+      if (params.reference) {
+        const bytes = await verifiedBytes({ ...params.reference, path: referencePath }, '参考图');
+        await decodeRaster(referencePath, deadline);
+        body = new FormData();
+        for (const [key, value] of Object.entries({ model: params.model, prompt: params.prompt, n: params.count, size: params.size })) body.set(key, String(value));
+        body.set('image', new Blob([bytes], { type: params.reference.mime }), `reference.${params.reference.mime.split('/')[1]}`);
+      } else {
+        headers['content-type'] = 'application/json';
+        body = JSON.stringify({ model: params.model, prompt: params.prompt, n: params.count, size: params.size });
+      }
+      deadline.throwIfAborted();
+      const response = await request(`${params.base}/images/${params.reference ? 'edits' : 'generations'}`, {
+        method: 'POST', redirect: 'error', signal: deadline,
+        headers, body
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error(`图像生成服务返回 HTTP ${response.status}，请检查服务配置或额度`);
+      }
+      const raw = await limitedBytes(response, 18 * 1024 * 1024, deadline);
+      try { payload = JSON.parse(raw.toString('utf8')); } catch { throw new Error('图像服务未返回有效 JSON'); }
+    }
     if (!Array.isArray(payload.data) || payload.data.length !== params.count) throw new Error('图像服务返回的候选数量与请求不符');
     const candidates = [];
     for (const item of payload.data) {
@@ -107,7 +117,7 @@ export async function generateImageCandidates({ params, settings, outputDir, ref
         if (item.b64_json.length > 4 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(item.b64_json)) throw new Error('候选图片的 base64 内容无效或超过 3 MB');
         bytes = Buffer.from(item.b64_json, 'base64');
       } else if (typeof item?.url === 'string') {
-        const image = await request(imageUrl(item.url), { signal: deadline, redirect: 'error' });
+        const image = await (nativeFal ? falOptions.request || request : request)(imageUrl(item.url), { signal: deadline, redirect: 'error' });
         if (!image.ok) { await image.body?.cancel(); throw new Error(`候选图片下载失败：HTTP ${image.status}`); }
         bytes = await limitedBytes(image, maxImageBytes, deadline);
       } else throw new Error('图像服务没有返回候选图片');

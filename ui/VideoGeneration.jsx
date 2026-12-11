@@ -18,12 +18,15 @@ export default function VideoGeneration({ project, busy, dirty, onImport, notify
     }).catch(failure => { if (!controller.signal.aborted) setError(failure.message); });
     return () => { controller.abort(); clearTimeout(timer); };
   }, [project.id, request]);
+  const secondsOptions = data?.provider.seconds || [4, 8, 12], sizeOptions = data?.provider.sizes || ['1280x720', '720x1280', '1792x1024', '1024x1792'];
+  const chosenSeconds = secondsOptions.includes(seconds) ? seconds : secondsOptions[0];
+  const chosenSize = sizeOptions.includes(size) ? size : sizeOptions[0];
   const generate = async event => {
     event.preventDefault();
     if (operation.current || !data?.provider.available || !prompt.trim()) return;
     operation.current = true; setSubmitting(true); setError('');
     try {
-      await api('/jobs', { method: 'POST', body: { projectId: project.id, type: 'video-generate', params: { prompt, seconds, size } } });
+      await api('/jobs', { method: 'POST', body: { projectId: project.id, type: 'video-generate', params: { prompt, seconds: chosenSeconds, size: chosenSize } } });
       if (mounted.current) { refresh(); notify('已提交视频生成，完成后预览并选择是否导入'); }
     } catch (failure) { if (mounted.current) setError(failure.message); }
     finally { operation.current = false; if (mounted.current) setSubmitting(false); }
@@ -35,9 +38,9 @@ export default function VideoGeneration({ project, busy, dirty, onImport, notify
   return <section className="video-generation" aria-label="视频生成候选">
     <form onSubmit={generate}>
       <h3>生成视频候选</h3>
-      <label>镜头描述<textarea aria-label="视频生成描述" rows={3} required maxLength={4000} value={prompt} onChange={event => setPrompt(event.target.value)} placeholder="描述主体、动作、镜头运动、光线和风格" /></label>
-      <div className="form-row"><label>时长<select aria-label="视频生成时长" value={seconds} onChange={event => setSeconds(Number(event.target.value))}>{[4, 8, 12].map(n => <option key={n} value={n}>{n} 秒</option>)}</select></label>
-        <label>生成尺寸<select aria-label="视频生成尺寸" value={size} onChange={event => setSize(event.target.value)}>{['1280x720', '720x1280', '1792x1024', '1024x1792'].map(value => <option key={value} value={value}>{value.replace('x', ' × ')}</option>)}</select></label></div>
+      <label>镜头描述<textarea aria-label="视频生成描述" rows={3} required maxLength={data?.provider.provider === 'fal' ? 1500 : 4000} value={prompt} onChange={event => setPrompt(event.target.value)} placeholder="描述主体、动作、镜头运动、光线和风格" /></label>
+      <div className="form-row"><label>时长<select aria-label="视频生成时长" value={chosenSeconds} onChange={event => setSeconds(Number(event.target.value))}>{secondsOptions.map(n => <option key={n} value={n}>{n} 秒</option>)}</select></label>
+        <label>生成尺寸<select aria-label="视频生成尺寸" value={chosenSize} onChange={event => setSize(event.target.value)}>{sizeOptions.map(value => <option key={value} value={value}>{value.startsWith('720p-') ? value.replace('-', ' · ') : value.replace('x', ' × ')}</option>)}</select></label></div>
       <button className="button primary" disabled={submitting || !data?.provider.available || !prompt.trim()}>生成视频候选</button>
       <p className="muted">{data?.provider.available ? `模型：${data.provider.model}。请求发送到已配置服务，费用由该服务计收。` : data?.provider.detail || '正在读取视频服务配置…'}</p>
       {!data?.provider.available && <a href="/?view=settings" target="_blank" rel="noreferrer">打开视频服务设置</a>}

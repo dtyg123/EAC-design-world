@@ -128,13 +128,16 @@ test('model listing uses bounded same-origin pages and never follows redirects o
   const result = await refreshModelCatalog(config, { request: async url => { urls.push(String(url)); return json({ data: [{ id: urls.length === 1 ? 'a/b ?c' : 'other' }], has_more: urls.length === 1, next: 'https://other.example/stolen' }); } });
   assert.equal(result.models.length, 2); assert.equal(urls[1], 'https://service.example/v1/models?after=a%2Fb+%3Fc');
   await assert.rejects(refreshModelCatalog(config, { request: async () => json({ data: [{ id: 'secret-for-errors' }] }) }), /无效模型/);
-  await assert.rejects(refreshModelCatalog(config, { timeoutMs: 1, request: async (_url, { signal }) => {
-    await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
-  } }), /时限/);
   let hits = 0;
-  const provider = http.createServer((request, response) => { hits++; response.writeHead(302, { location: '/must-not-follow' }); response.end(); });
+  const provider = http.createServer((request, response) => {
+    if (request.url.startsWith('/stall/')) return;
+    hits++; response.writeHead(302, { location: '/must-not-follow' }); response.end();
+  });
   await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve));
   t.after(() => { provider.closeAllConnections(); return new Promise(resolve => provider.close(resolve)); });
+  // A real pending HTTP request owns an event-loop handle. AbortSignal.timeout
+  // is unref'd, so a bare mocked Promise can cancel this file on macOS/Node 22.
+  await assert.rejects(refreshModelCatalog(modelCatalogConfig({ imageApiBase: `http://127.0.0.1:${provider.address().port}/stall` }, 'image'), { timeoutMs: 1 }), /时限/);
   await assert.rejects(refreshModelCatalog(modelCatalogConfig({ imageApiBase: `http://127.0.0.1:${provider.address().port}` }, 'image')), /刷新失败/);
   assert.equal(hits, 1);
   assert.equal(modelCatalogView({ imageApiBase: 'https://api.openai.com/v1' }, 'image').models[0].source, 'preset');
