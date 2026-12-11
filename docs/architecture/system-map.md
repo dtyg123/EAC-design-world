@@ -47,6 +47,10 @@ flowchart TD
 - Video: transports call engine operations; engine coordinates Store revisions and
   the job queue. UI owns drafts only. Media reads validated job/project inputs and
   publishes accepted outputs; it does not take over persisted project ownership.
+- Review: timeline comments/proposals live in the existing Store under an independent
+  review revision. The engine reuses timeline validation; only explicit user acceptance
+  changes the video. Source thumbnail/waveform jobs reuse the existing queue/runner.
+  UI keeps selection, reply text and proposal preview state only; [contract](timeline-review.md).
 - Design: engine design operations delegate to DesignStore's immutable revisions.
   Content/preview/export adapters use the selected revision and its typed path.
   Session filtering is a convenience view, not an authorization boundary.

@@ -11,7 +11,7 @@ Windows: Node 26.7.0, npm 11.19.0, Python 3.12; FFmpeg/FFprobe
 
 - [Canonical implementations](canonical-implementations.md): what callers reuse.
 - [System map](system-map.md): ownership and dependency rules; [audit inventory](audit-inventory.md): B01–B22.
-- [Decisions](decisions.md): ADR-001–021 and rejected alternatives; [backlog](backlog.md): A01–A34 status/next steps.
+- [Decisions](decisions.md): ADR-001–022 and rejected alternatives; [backlog](backlog.md): A01–A36 status/next steps.
 - [Before/after](before-after.md): observable changes; [Agent trials](agent-trials.md): three fresh plans/four rejection probes.
 
 A15 checked `c05937c` plus caller/test edits later committed as `830003b`; only docs changed afterward.
@@ -547,6 +547,91 @@ comment-to-agent-edit workflow are not implemented. Timeline clip thumbnails and
 audio waveforms are also absent. Neither this follow-up nor PR #22 claims that
 complete concept experience or shared real-time unsaved-draft collaboration.
 
+## Timeline Review and source media (2026-12-06; resumed 2026-12-11)
+
+The pictured people/agent review loop is now independently implemented. The pinned
+OpenMotion README describes that image as a planned collaboration concept. The
+[functional comparison](motion-editor.md#functional-comparison) distinguishes EAC's
+implemented behavior, reused capabilities and remaining non-equivalences; no
+upstream code, assets, provider/runtime or dependency was imported. See ADR-022 and
+[timeline-review.md](timeline-review.md) for the public contract and limits.
+
+Review adds exact/ruler-selected time ranges, timeline pins, user/agent replies,
+resolve/reopen filters, copyable agent context, validated full-timeline proposals,
+clip differences, playable cut preview, explicit acceptance/rejection and guarded
+undo. Agent tools only get/reply/propose; a browser user accepts/reverts. Independent
+Store review revisions leave clip drafts intact. Acceptance saves timeline and
+review status together; stale proposals fail, and undo refuses to overwrite an
+edit made after acceptance. Existing timeline validation and all native/remote/HTTP/
+MCP callers were inspected and reused. Source thumbnails/waveforms use the shared
+cancellable process runner and queue, private staging, source-identity invalidation
+and deduplication; silent video, still images and audio-only media retain their
+actual capabilities. Media generation does not change a video project revision.
+
+Retained first checks exposed a missing new remote-tool route expectation and an
+old UI assertion that equated any queued work with exporting. It now still requires
+zero render jobs before a dirty export, while accounting for one real source-preview
+job. The first full run then exposed altered legacy revision-conflict wording;
+that original contract was restored. The prior PR's Windows/macOS CI both failed
+because imported files use their real path whereas the test compared a temporary
+path alias; the assertion now compares the returned path to realpath(output),
+without changing import behavior or weakening identity checks. Raw failures are
+retained; no timeout, production retry or platform skip was added.
+
+| Executed check | Actual result | Evidence under artifacts/architecture/motion-editor/ |
+| --- | --- | --- |
+| npm ci / final build | Passed; package and lockfile unchanged; four prior advisories retained | npm-ci-review.log, build-review-verified.log |
+| Architecture | 96 modules / 492 imports / 0 cycles / 0 violations | architecture-review-verified.log |
+| Final engine/review/video/export/production/plugin/MCP/architecture suites | 91 passed / 0 failed / 0 skipped | review-focused-verified.tap |
+| Completed Node 26.7.0 npm test before final whitespace and added undo-protection assertions | 615 total / 602 passed / 0 failed / 13 existing skips / 0 cancelled | full-review-final.log |
+| Current Node 26 regression coverage, resumed after two workspace restarts | All 615 unique cases covered: 601 pass / 1 fail / 13 existing skips; this is a union of interrupted/completed runs, not a full regression pass | review-regression-coverage.json and its listed raw logs |
+| Current Node 22.19.0 review/video/export/engine/plugin/MCP | 63 passed / 0 failed / 0 skipped | node22-review-resumed-final.tap |
+
+The final full run was externally interrupted after 579 case results. The first
+resumption completed the theme case and 30 following cases before another restart;
+the last five cases were then run without repeating completed tests. Aggregate
+coverage compares each exact case title with the previous complete 615-case run,
+requires no missing/duplicated case, and preserves the browser-cancellation failure
+and all raw logs. Interrupted runs lack a final TAP/spec summary and are never
+labeled individually successful. The cancellation test and runtime are unchanged
+since the prior PR head. Its incomplete full log records a failed case but lacks
+the final error detail, so the failing assertion/root cause cannot be established.
+A single unchanged focused diagnostic passes 1/1 (review-cancel-diagnostic.tap);
+this is not a repair or a replacement for the failed case.
+The 91-case final focused run already included the added later-edit undo guard.
+The missing optional ASR models and platform/host skips remain explicit.
+
+Real DSH Web-profile acceptance before restart used a separate project
+`d6c92702-b076-4006-a18b-4737664ba993`: comment 0.5–1.5s, copy agent context,
+reply/propose through the agent route, play proposed cuts without changing saved
+revision/draft, accept, render, undo and reload. At playhead 2.5s the proposal
+decoded source 4.5s, demonstrating the changed cut. Acceptance created revision 4;
+the 4s 1280x720/24fps MP4 has real audio and passed technical QA with retained
+black/static warnings. The deliberate 0.5s gap explains the black interval.
+Export recording then advanced the project to revision 5; undo restored the
+original source cuts/tracks in revision 6 and reopened the comment.
+
+Before/after comparisons preserved all four pre-existing video projects, the
+original design project and both unsaved browser drafts. The real timeline loaded
+all eight displayed thumbnails and both waveform images; the cached source job
+contains twelve decoded frames and an actual waveform. Screenshots were visually
+inspected; the oversized iframe screenshot has capture clipping and is not treated
+as evidence of complete visible layout. The full standalone desktop screenshot
+and real viewport receipt remain separate. Evidence under video-workspace/:
+before-review-update.json, live-drafts-before-review.json,
+review-preservation-check.json, live-review-{request,proposal,preview,accepted,
+render,reverted}.json and dsh-review-reverted.png.
+
+After the workspace restarts, both locally owned services were stopped. They were
+restored on their previous ports/profile using the exact original data directory,
+with zero active jobs before startup. EAC health and review reads return HTTP 200;
+review revision 6, the reopened thread and reverted proposal persisted. The DSH
+host responds with its HTTP 401 authentication boundary. The paired real browser
+is offline, so no fresh authenticated UI run after restart is claimed; earlier
+live evidence and the separately saved draft values are retained. New runtime
+identities are in review-runtime-restored.json. Native Qt, external cloud providers,
+OpenMotion-format compatibility and historical A28/A29/A32 remain unverified or
+outside this change; a later passing capture is not a fix for the earlier failure.
 ## Retained failures and diagnostic limits
 
 - **A28, unresolved:** first closing Node 22 failed two-slide captureScreenshot without a format label;

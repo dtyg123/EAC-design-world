@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, copyFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, copyFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -375,7 +375,9 @@ test('video workspace uploads, previews, splits, restores drafts, renders real a
     await page.getByRole('button', { name: '导出 MP4', exact: true }).click();
     await page.getByText('请先保存当前编排，导出只使用已保存的修订。', { exact: true }).waitFor();
     const id = await page.getByRole('combobox', { name: '选择剪辑项目', exact: true }).inputValue();
-    assert.equal(engine.store.state.jobs.filter(job => job.projectId === id).length, 0);
+    const beforeExport = engine.store.state.jobs.filter(job => job.projectId === id);
+    assert.equal(beforeExport.filter(job => job.type === 'render').length, 0, 'dirty export cannot enqueue a render');
+    assert.ok(beforeExport.length <= 1 && beforeExport.every(job => job.type === 'timeline-media'), 'only one source-preview job may exist before saving');
     await page.getByRole('button', { name: '保存编排', exact: true }).click();
     await page.getByRole('link', { name: '下载剪辑 MP4', exact: true }).waitFor();
     const job = engine.store.state.jobs.find(item => item.projectId === id && item.type === 'render');
@@ -392,7 +394,7 @@ test('video workspace uploads, previews, splits, restores drafts, renders real a
     await page.getByRole('combobox', { name: '引用已有成片', exact: true }).selectOption(job.result.path);
     await page.waitForFunction(() => document.querySelector('select[aria-label="添加时间线素材"]')?.options.length === 2);
     const referenced = await engine.handle('project_get', { projectId: second.id });
-    assert.equal(referenced.assets[0].path, job.result.path); assert.equal(referenced.clips.length, 0);
+    assert.equal(referenced.assets[0].path, await realpath(job.result.path)); assert.equal(referenced.clips.length, 0);
     await assets.selectOption(referenced.assets[0].id);
     await page.getByRole('spinbutton', { name: '片段 1 保留时长 / 秒', exact: true }).fill('0.75');
     const external = await engine.handle('timeline_update', { projectId: second.id, revision: referenced.revision,

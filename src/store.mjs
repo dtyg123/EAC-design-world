@@ -63,16 +63,37 @@ export class Store {
     if (!project) throw new Error('项目不存在');
     return project;
   }
-  async updateProject(id, fn, expectedRevision) {
+  review(id) {
+    this.project(id);
+    return structuredClone(this.state.timelineReviews?.[id] || { revision: 0, threads: [] });
+  }
+  prepareReview(id, commit) {
+    const next = this.review(id);
+    if (!Number.isInteger(commit.revision) || next.revision !== commit.revision) throw new Error('批注已被其他操作修改，请刷新后重试');
+    commit.mutate(next);
+    next.revision++;
+    return next;
+  }
+  async updateReview(id, mutate, revision, projectRevision) {
+    if (projectRevision !== undefined && this.project(id).revision !== projectRevision) throw new Error('时间线修订已变化，请刷新后重新审阅');
+    const next = this.prepareReview(id, { mutate, revision });
+    this.state.timelineReviews ??= {};
+    this.state.timelineReviews[id] = next;
+    await this.save();
+    return structuredClone(next);
+  }
+  async updateProject(id, fn, expectedRevision, reviewCommit) {
     const project = this.project(id);
     if (expectedRevision !== undefined && project.revision !== expectedRevision) {
       throw new Error('项目已被其他操作修改，请刷新后重试');
     }
+    const review = reviewCommit ? this.prepareReview(id, reviewCommit) : null;
     const next = structuredClone(project);
     fn(next);
     next.revision++;
     next.updatedAt = new Date().toISOString();
     this.state.projects[this.state.projects.indexOf(project)] = next;
+    if (review) { this.state.timelineReviews ??= {}; this.state.timelineReviews[id] = review; }
     await this.save();
     return structuredClone(next);
   }

@@ -32,6 +32,7 @@ export function mcpRoute(name, args = {}) {
     }],
     timeline_plan: () => ['POST', `${project}/plan`, args],
     timeline_update: () => ['PUT', `${project}/timeline`, args],
+    timeline_review: () => args.action === 'get' ? ['GET', `${project}/review/agent`] : ['POST', `${project}/review/agent`, args],
     color_workflow: () => ['POST', `${project}/color`, args],
     stock_search: () => ['POST', '/api/stock/search', args],
     job_submit: () => ['POST', '/api/jobs', args],

@@ -59,6 +59,7 @@ export function createRemoteEngine(url, request = fetch) {
         asset_import: [`${project}/assets`, 'POST'],
         timeline_plan: [`${project}/plan`, 'POST'],
         timeline_update: [`${project}/timeline`, 'PUT'],
+        timeline_review: [`${project}/review/agent`, args.action === 'get' ? 'GET' : 'POST'],
         color_workflow: [`${project}/color`, 'POST'],
         stock_search: ['/api/stock/search', 'POST'],
         job_submit: ['/api/jobs', 'POST'],

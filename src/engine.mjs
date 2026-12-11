@@ -8,6 +8,7 @@ import { resolve, join, extname, basename, relative, isAbsolute } from 'node:pat
 import { randomUUID, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { Store } from './store.mjs';
+import { changeTimelineReview, timelineReviewView, timelineSignature } from './timeline-review.mjs';
 import { DesignStore } from './design-store.mjs';
 import { ROOT } from './paths.mjs';
 import { getTemplates, resolveTemplate, loadLibrary, libraryCatalogEntry, workflowRecipes } from './catalog.mjs';
@@ -20,7 +21,7 @@ import { motionFromHtml, motionToHtml } from './motion-composition.mjs';
 import { prepareShotPlan, planFingerprint, renderFingerprint, readProductionBoard,
   assembleShotPlan, requireProductionTimeline, reviewProduction } from './production.mjs';
 
-const jobTypes = new Set(['record-browser', 'record-desktop', 'analyze', 'beats', 'transcribe', 'rough-cut', 'captions', 'voice', 'compose', 'render', 'render-template', 'render-motion', 'produce', 'grade-preview', 'scopes', 'stock-download', 'export']);
+const jobTypes = new Set(['record-browser', 'record-desktop', 'analyze', 'beats', 'transcribe', 'rough-cut', 'captions', 'voice', 'compose', 'render', 'render-template', 'render-motion', 'produce', 'grade-preview', 'scopes', 'stock-download', 'export', 'timeline-media']);
 const finite = (n, fallback, min, max) => {
   const value = n === undefined ? fallback : Number(n);
   if (!Number.isFinite(value) || value < min || value > max) throw new Error(`数值必须在 ${min} 与 ${max} 之间`);
@@ -374,6 +375,12 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
     const project = store.project(job.projectId);
     const signalOptions = { signal };
     switch (job.type) {
+      case 'timeline-media': {
+        const asset = project.assets.find(item => item.id === params.assetId);
+        if (!asset) throw new Error('请选择项目内素材');
+        const { createTimelineMedia } = await import('./media/timeline-media.mjs');
+        return createTimelineMedia({ asset, outputDir: await jobOutput(job, 'previews'), sourceIdentity: params.sourceIdentity, signal });
+      }
       case 'record-browser': {
         const outputDir = await jobOutput(job, 'capture');
         const result = await tools.recordBrowser({ ...params, outputDir, width: project.width, height: project.height, ...signalOptions });
@@ -676,11 +683,104 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
       sourceLibraries: { 'video-shotcraft': shotcraftLibraryInfo() },
     };
   }
+  async function updateTimeline(args, reviewCommit, validateOnly = false) {
+    if (!Array.isArray(args.clips) || args.clips.length > 128 || !Number.isInteger(args.revision)) throw new Error('请提供最多 128 个 clips 与当前 revision');
+    const project = store.project(args.projectId);
+    if (project.revision !== args.revision) throw new Error('项目已被其他操作修改，请刷新后重试');
+    const clipIds = new Set();
+    for (const clip of args.clips) {
+      if (!clip || typeof clip !== 'object' || Array.isArray(clip)) throw new Error('片段必须是对象');
+      if (clip.id !== undefined) {
+        if (typeof clip.id !== 'string' || !clip.id.trim() || clipIds.has(clip.id)) throw new Error('片段 ID 必须是非空且唯一的字符串');
+        clipIds.add(clip.id);
+      }
+      if (clip.track !== undefined && !Number.isInteger(clip.track)) throw new Error('轨道 track 必须是整数');
+      validateClipMotion(clip.motion);
+      if (clip.windows !== undefined && clip.windows !== null) validateWindows(clip.windows);
+    }
+    if (args.clips.some((clip) => clip.grading !== undefined || clip.windows !== undefined) || args.look !== undefined) {
+      const { normalizeGrading } = await import('./media/grading.mjs');
+      const checkGrading = (value, label) => {
+        try { normalizeGrading(value ?? null); } catch (error) { throw new Error(`${label}无效：${error.message}`); }
+      };
+      for (const [index, clip] of args.clips.entries()) {
+        if (clip.grading !== undefined) checkGrading(clip.grading, `片段 ${index} 调色参数`);
+        (clip.windows ?? []).forEach((win, windowIndex) => checkGrading(win.grading, `片段 ${index} 蒙版 ${windowIndex} `));
+      }
+      if (args.look !== undefined) checkGrading(args.look, '项目 look ');
+    }
+    const validatedLuts = new Map();
+    for (const clip of args.clips) {
+      for (const key of ['inputLut', 'lut']) {
+        if (clip[key] === undefined || clip[key] === null || clip[key] === '') continue;
+        if (typeof clip[key] !== 'string') throw new Error(`${key} LUT 必须是本地 .cube 文件路径`);
+        if (!validatedLuts.has(clip[key])) {
+          const { validateCubeFile } = await import('./color-workflow.mjs');
+          validatedLuts.set(clip[key], await validateCubeFile(clip[key]));
+        }
+      }
+    }
+    const clips = args.clips.map((clip) => {
+      const asset = project.assets.find((a) => a.path === clip.path || a.id === clip.assetId);
+      if (!asset) throw new Error('时间线只能引用项目内素材');
+      const duration = finite(clip.duration, undefined, 0.01, 3600);
+      const sourceIn = finite(clip.sourceIn, 0, 0, 3600);
+      const speed = clip.speed === undefined || clip.speed === null ? 1 : finite(clip.speed, 1, 0.25, 4);
+      if (asset.kind !== 'image' && duration * speed + sourceIn > asset.duration + 0.1) throw new Error('片段超出源素材时长（按变速后的源消耗计算）');
+      return { ...clip, id: clip.id || randomUUID(), assetId: asset.id, path: asset.path, kind: asset.kind,
+        duration, sourceIn, speed,
+        ...(validatedLuts.has(clip.inputLut) ? { inputLut: validatedLuts.get(clip.inputLut).path } : {}),
+        ...(validatedLuts.has(clip.lut) ? { lut: validatedLuts.get(clip.lut).path } : {}),
+        start: finite(clip.start, 0, 0, 3600), volume: finite(clip.volume, 1, 0, 4), track: finite(clip.track, 0, 0, 100) };
+    });
+    if (args.captions !== undefined || args.subtitleStyle !== undefined) {
+      const { createCaptionScript } = await import('./media/captions.mjs');
+      createCaptionScript({ captions: args.captions ?? project.captions ?? [], subtitleStyle: args.subtitleStyle ?? project.subtitleStyle,
+        width: project.width, height: project.height, duration: Math.max(0, ...clips.map((c) => c.start + c.duration)) });
+    }
+    let musicPath;
+    let musicAsset;
+    if (args.musicPath !== undefined && args.musicPath !== null && args.musicPath !== '') {
+      if (typeof args.musicPath !== 'string') throw new Error('musicPath 必须是本地音频文件路径');
+      musicPath = await realpath(resolve(args.musicPath));
+      const probe = await (await getMedia()).probeMedia(musicPath);
+      if (!(probe.streams || []).some((stream) => stream.codec_type === 'audio')) throw new Error('配乐文件没有音频流');
+      musicAsset = { id: randomUUID(), path: musicPath, name: basename(musicPath), kind: 'audio',
+        duration: Number(probe.format?.duration || 0), probe, importedAt: new Date().toISOString() };
+    }
+    if (validateOnly) return { clips, captions: structuredClone(args.captions ?? project.captions ?? []),
+      subtitleStyle: structuredClone(args.subtitleStyle ?? project.subtitleStyle), look: structuredClone(args.look === undefined ? project.look ?? null : args.look) };
+    return store.updateProject(args.projectId, (p) => {
+      p.history.push({ revision: p.revision, clips: p.clips, beatSheet: p.beatSheet, at: new Date().toISOString() });
+      p.clips = clips;
+      if (args.captions !== undefined) {
+        p.captions = structuredClone(args.captions);
+        delete p.captionSource;
+      }
+      if (args.subtitleStyle) p.subtitleStyle = structuredClone(args.subtitleStyle);
+      if (args.look !== undefined) p.look = structuredClone(args.look ?? null);
+      if (args.musicStart !== undefined) p.musicStart = finite(args.musicStart, 0, 0, 3600);
+      if (args.fadeIn !== undefined) p.fadeIn = finite(args.fadeIn, 0, 0, 5);
+      if (args.fadeOut !== undefined) p.fadeOut = finite(args.fadeOut, 0, 0, 5);
+      if (args.sharpen !== undefined) p.sharpen = finite(args.sharpen, 0, 0, 2);
+      if (args.vignette !== undefined) p.vignette = finite(args.vignette, 0, 0, 1);
+      if (args.glow !== undefined) p.glow = finite(args.glow, 0, 0, 1);
+      if (args.beatSheet) p.beatSheet = args.beatSheet;
+      if (args.musicPath === null || args.musicPath === '') {
+        clearMusic(p);
+      } else if (musicPath) {
+        // Replacing the bed resets its offset unless this same call sets one explicitly;
+        // only the previous track's auto music credits are dropped.
+        setMusic(p, musicPath, { musicStart: args.musicStart !== undefined ? p.musicStart : 0 });
+        if (!p.assets.some((asset) => asset.path === musicPath)) p.assets.push(musicAsset);
+      }
+    }, args.revision, reviewCommit);
+  }
   const engine = {
     store, designStore, capabilities, library,
     setMaintenanceMode(value) { maintenanceMode = value; },
     async state({ includeTemplates = true } = {}) {
-      const { composer, ...state } = store.snapshot();
+      const { composer, timelineReviews, ...state } = store.snapshot();
       let gradingPresets = [];
       try { const { GRADING_PRESETS } = await import('./media/grading.mjs'); gradingPresets = GRADING_PRESETS; }
       catch { /* Grading module absent in stripped installs; the UI hides the panel. */ }
@@ -803,100 +903,77 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
           const { searchStock } = await import('./providers.mjs');
           return searchStock({ kind, query, provider: args.provider, perPage: args.perPage, settings: store.state.settings });
         }
-        case 'timeline_update': {
-          if (!Array.isArray(args.clips) || args.clips.length > 128 || !Number.isInteger(args.revision)) throw new Error('请提供最多 128 个 clips 与当前 revision');
-          const project = store.project(args.projectId);
-          const clipIds = new Set();
-          for (const clip of args.clips) {
-            if (!clip || typeof clip !== 'object' || Array.isArray(clip)) throw new Error('片段必须是对象');
-            if (clip.id !== undefined) {
-              if (typeof clip.id !== 'string' || !clip.id.trim() || clipIds.has(clip.id)) throw new Error('片段 ID 必须是非空且唯一的字符串');
-              clipIds.add(clip.id);
-            }
-            if (clip.track !== undefined && !Number.isInteger(clip.track)) throw new Error('轨道 track 必须是整数');
-            validateClipMotion(clip.motion);
-            if (clip.windows !== undefined && clip.windows !== null) validateWindows(clip.windows);
+        case 'timeline_media': {
+          const asset = store.project(args.projectId).assets.find(item => item.id === args.assetId);
+          if (!asset) throw new Error('请选择项目内素材');
+          const { timelineMediaIdentity } = await import('./media/timeline-media.mjs');
+          const identity = await timelineMediaIdentity(asset);
+          const job = store.state.jobs.find(item => item.projectId === args.projectId && item.type === 'timeline-media' && item.params.assetId === asset.id && item.params.sourceIdentity === identity);
+          if (job?.status === 'completed') {
+            const files = [...job.result.thumbnails.map(item => item.path), job.result.waveform].filter(Boolean);
+            if (!(await Promise.all(files.map(file => stat(file).then(info => info.isFile(), () => false)))).every(Boolean)) return { status: 'missing' };
           }
-          if (args.clips.some((clip) => clip.grading !== undefined || clip.windows !== undefined) || args.look !== undefined) {
-            const { normalizeGrading } = await import('./media/grading.mjs');
-            const checkGrading = (value, label) => {
-              try { normalizeGrading(value ?? null); } catch (error) { throw new Error(`${label}无效：${error.message}`); }
-            };
-            for (const [index, clip] of args.clips.entries()) {
-              if (clip.grading !== undefined) checkGrading(clip.grading, `片段 ${index} 调色参数`);
-              (clip.windows ?? []).forEach((win, windowIndex) => checkGrading(win.grading, `片段 ${index} 蒙版 ${windowIndex} `));
-            }
-            if (args.look !== undefined) checkGrading(args.look, '项目 look ');
-          }
-          const validatedLuts = new Map();
-          for (const clip of args.clips) {
-            for (const key of ['inputLut', 'lut']) {
-              if (clip[key] === undefined || clip[key] === null || clip[key] === '') continue;
-              if (typeof clip[key] !== 'string') throw new Error(`${key} LUT 必须是本地 .cube 文件路径`);
-              if (!validatedLuts.has(clip[key])) {
-                const { validateCubeFile } = await import('./color-workflow.mjs');
-                validatedLuts.set(clip[key], await validateCubeFile(clip[key]));
-              }
-            }
-          }
-          const clips = args.clips.map((clip) => {
-          const asset = project.assets.find((a) => a.path === clip.path || a.id === clip.assetId);
-          if (!asset) throw new Error('时间线只能引用项目内素材');
-          const duration = finite(clip.duration, undefined, 0.01, 3600);
-          const sourceIn = finite(clip.sourceIn, 0, 0, 3600);
-          const speed = clip.speed === undefined || clip.speed === null ? 1 : finite(clip.speed, 1, 0.25, 4);
-          if (asset.kind !== 'image' && duration * speed + sourceIn > asset.duration + 0.1) throw new Error('片段超出源素材时长（按变速后的源消耗计算）');
-          return { ...clip, id: clip.id || randomUUID(), assetId: asset.id, path: asset.path, kind: asset.kind,
-            duration, sourceIn, speed,
-            ...(validatedLuts.has(clip.inputLut) ? { inputLut: validatedLuts.get(clip.inputLut).path } : {}),
-            ...(validatedLuts.has(clip.lut) ? { lut: validatedLuts.get(clip.lut).path } : {}),
-            start: finite(clip.start, 0, 0, 3600), volume: finite(clip.volume, 1, 0, 4), track: finite(clip.track, 0, 0, 100) };
-        });
-          if (args.captions !== undefined || args.subtitleStyle !== undefined) {
-            const { createCaptionScript } = await import('./media/captions.mjs');
-            createCaptionScript({ captions: args.captions ?? project.captions ?? [], subtitleStyle: args.subtitleStyle ?? project.subtitleStyle,
-              width: project.width, height: project.height, duration: Math.max(0, ...clips.map((c) => c.start + c.duration)) });
-          }
-          let musicPath;
-          let musicAsset;
-          if (args.musicPath !== undefined && args.musicPath !== null && args.musicPath !== '') {
-            if (typeof args.musicPath !== 'string') throw new Error('musicPath 必须是本地音频文件路径');
-            musicPath = await realpath(resolve(args.musicPath));
-            const probe = await (await getMedia()).probeMedia(musicPath);
-            if (!(probe.streams || []).some((stream) => stream.codec_type === 'audio')) throw new Error('配乐文件没有音频流');
-            musicAsset = { id: randomUUID(), path: musicPath, name: basename(musicPath), kind: 'audio',
-              duration: Number(probe.format?.duration || 0), probe, importedAt: new Date().toISOString() };
-          }
-          return store.updateProject(args.projectId, (p) => {
-            p.history.push({ revision: p.revision, clips: p.clips, beatSheet: p.beatSheet, at: new Date().toISOString() });
-            p.clips = clips;
-            if (args.captions !== undefined) {
-              p.captions = structuredClone(args.captions);
-              delete p.captionSource;
-            }
-            if (args.subtitleStyle) p.subtitleStyle = structuredClone(args.subtitleStyle);
-            if (args.look !== undefined) p.look = structuredClone(args.look ?? null);
-            if (args.musicStart !== undefined) p.musicStart = finite(args.musicStart, 0, 0, 3600);
-            if (args.fadeIn !== undefined) p.fadeIn = finite(args.fadeIn, 0, 0, 5);
-            if (args.fadeOut !== undefined) p.fadeOut = finite(args.fadeOut, 0, 0, 5);
-            if (args.sharpen !== undefined) p.sharpen = finite(args.sharpen, 0, 0, 2);
-            if (args.vignette !== undefined) p.vignette = finite(args.vignette, 0, 0, 1);
-            if (args.glow !== undefined) p.glow = finite(args.glow, 0, 0, 1);
-            if (args.beatSheet) p.beatSheet = args.beatSheet;
-            if (args.musicPath === null || args.musicPath === '') {
-              clearMusic(p);
-            } else if (musicPath) {
-              // Replacing the bed resets its offset unless this same call sets one explicitly;
-              // only the previous track's auto music credits are dropped.
-              setMusic(p, musicPath, { musicStart: args.musicStart !== undefined ? p.musicStart : 0 });
-              if (!p.assets.some((asset) => asset.path === musicPath)) p.assets.push(musicAsset);
-            }
-          }, args.revision);
+          return job ? { id: job.id, status: job.status, result: structuredClone(job.result), error: job.error } : { status: 'missing' };
         }
+        case 'timeline_review':
+        case 'timeline_review_user': {
+          const project = store.project(args.projectId);
+          const view = () => timelineReviewView(store.review(project.id), store.project(project.id));
+          if (args.action === 'get') return { ...view(), timeline: structuredClone(project.clips) };
+          const actor = name === 'timeline_review' ? 'agent' : 'user';
+          if (args.action === 'accept' || args.action === 'revert') {
+            if (actor !== 'user') throw new Error('只有用户可以采纳或撤销提案');
+            if (!Number.isInteger(args.revision) || args.revision !== project.revision) throw new Error('时间线修订已变化，请刷新后重新审阅');
+            const thread = store.review(project.id).threads.find(item => item.id === args.threadId);
+            const proposal = thread?.proposals.find(item => item.id === args.proposalId);
+            const accept = args.action === 'accept';
+            if (!proposal || proposal.status !== (accept ? 'pending' : 'accepted')) throw new Error('提案不存在或已处理');
+            if (accept && (proposal.baseRevision !== project.revision || proposal.signature !== timelineSignature(project))) throw new Error('提案已过时，请让 Agent 基于最新时间线重新提议');
+            if (!accept && proposal.appliedSignature !== timelineSignature(project)) throw new Error('采纳后时间线已被修改，请保留当前剪辑并重新提议');
+            await updateTimeline({ projectId: project.id, revision: args.revision, ...(accept ? proposal.timeline : proposal.before) }, {
+              revision: args.reviewRevision, mutate: record => {
+                const row = record.threads.find(item => item.id === thread.id);
+                const item = row.proposals.find(item => item.id === proposal.id);
+                item.status = accept ? 'accepted' : 'reverted';
+                if (accept) { item.appliedRevision = project.revision + 1; item.appliedSignature = timelineSignature({ ...project, ...proposal.timeline }); }
+                row.status = accept ? 'resolved' : 'open';
+                row.messages.push({ id: randomUUID(), role: 'system', text: accept ? '用户采纳提案，已保存为新时间线修订' : '用户撤销采纳，原剪辑已保存为新修订', at: new Date().toISOString() });
+              },
+            });
+            return { ...view(), project: structuredClone(store.project(project.id)) };
+          }
+          let timeline;
+          if (args.action === 'propose') {
+            if (actor !== 'agent') throw new Error('此入口仅用于用户审阅');
+            timeline = await updateTimeline(args, undefined, true);
+            if (JSON.stringify(timeline) === JSON.stringify({ clips: project.clips, captions: project.captions || [], subtitleStyle: project.subtitleStyle, look: project.look ?? null })) throw new Error('提案没有修改时间线');
+            const changed = new Set(timeline.clips.filter(clip => !project.clips.some(old => JSON.stringify(old) === JSON.stringify(clip))).map(clip => clip.id));
+            for (const clip of timeline.clips) {
+              if (timeline.clips.some(other => other !== clip && Number(other.track || 0) === Number(clip.track || 0)
+                && other.start < clip.start + clip.duration - 0.0001 && clip.start < other.start + other.duration - 0.0001 && (changed.has(clip.id) || changed.has(other.id)))) throw new Error('提案造成同轨片段重叠，请调整时间或轨道');
+            }
+          }
+          const requiresTimeline = ['comment', 'request', 'propose'].includes(args.action);
+          if (requiresTimeline && (!Number.isInteger(args.revision) || args.revision !== project.revision)) throw new Error('时间线修订已变化，请刷新后重新审阅');
+          await store.updateReview(project.id, record => {
+            Object.assign(record, changeTimelineReview(record, project, { ...args, timeline }, actor));
+          }, args.reviewRevision, requiresTimeline ? args.revision : undefined);
+          return view();
+        }
+        case 'timeline_update': return updateTimeline(args);
         case 'job_submit': {
           if (typeof maintenanceMode === 'function' ? maintenanceMode() : maintenanceMode) throw new Error('插件正在更新或重载，完成维护后才能提交制作任务');
           if (!jobTypes.has(args.type)) throw new Error('未知任务类型');
           const project = args.type === 'render-motion' ? designStore.project(args.projectId) : store.project(args.projectId);
+          if (args.type === 'timeline-media') {
+            const asset = project.assets.find(item => item.id === args.params?.assetId);
+            if (!asset) throw new Error('请选择项目内素材');
+            const { timelineMediaIdentity } = await import('./media/timeline-media.mjs');
+            const identity = await timelineMediaIdentity(asset);
+            const pending = store.state.jobs.find(item => item.projectId === project.id && item.type === 'timeline-media' && item.params.assetId === asset.id && item.params.sourceIdentity === identity && ['queued', 'running'].includes(item.status));
+            if (pending) return structuredClone(pending);
+            args = { ...args, params: { assetId: asset.id, sourceIdentity: identity } };
+          }
           if (args.type === 'render-motion') {
             if (project.kind !== 'motion') throw new Error('请选择动效设计项目');
             if (!Number.isInteger(args.params?.revision) || args.params.revision < 1) throw new Error('导出必须指定已保存的动效修订号');

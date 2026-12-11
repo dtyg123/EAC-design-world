@@ -115,7 +115,7 @@ export default function VideoWorkspace({ notify, source, onSourceUsed, onBusy })
         {source && <div className="button-row"><span>动效成片：{source.split(/[\\/]/).pop()}</span><button className="button primary" disabled={Boolean(busy) || dirty} onClick={() => importPath(source, true)}>引用这段动效</button></div>}
         <p className="muted">{project.assets.length} 个项目素材 · {project.width} × {project.height} · {project.fps} fps{dirty ? ' · 请先保存编排，再导入新素材' : ''}{busy === 'import' ? ' · 正在导入…' : ''}</p>
       </div>
-      <TimelineEditor key={project.id} project={project} presets={state.gradingPresets} busy={Boolean(busy)} onSave={save} onExport={render} exportLabel="导出 MP4" onDirty={setDirty} showPreview />
+      <TimelineEditor key={project.id} project={project} presets={state.gradingPresets} busy={Boolean(busy)} onSave={save} onExport={render} exportLabel="导出 MP4" onDirty={setDirty} showPreview showReview onReviewUpdate={updateProject} />
       {jobs.map(job => <div className="video-export" key={job.id} role={job.status === 'failed' ? 'alert' : 'status'}>
         <span>修订 {job.params?.revision ?? job.result?.sourceRevision ?? '—'} · {statusNames[job.status]} · {Math.round((job.progress || 0) * 100)}%{job.error ? ` · ${job.error}` : ''}</span>
         {['queued', 'running'].includes(job.status) && <button className="button secondary" disabled={Boolean(busy)} onClick={() => mutate('cancel', async () => { await api(`/jobs/${job.id}/cancel`, { method: 'POST' }); await refresh(); })}>取消视频导出</button>}

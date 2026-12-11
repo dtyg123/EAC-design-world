@@ -235,3 +235,24 @@ transcripts remain in Git at `830003b`; this file keeps decisions and their limi
 - Reject copying the reference project's source, embedding its runtime, silently
   converting existing HTML, and treating a fixture result as actual host acceptance.
   Validation and retained failures are recorded in progress.
+
+## ADR-022 — Timeline Review uses separate comment revisions and explicit user acceptance
+
+- Independently implement the pictured people/agent review loop from public product
+  behavior. Keep the connected agent external; copying scoped context is explicit,
+  with visible text when the browser refuses clipboard access.
+- Store review records under the existing video Store with an independent review
+  revision. Comments/replies cannot invalidate a local clip draft; anchor changes
+  are flagged rather than silently rebased.
+- Share the existing engine timeline validation between direct saves and proposals.
+  Native, HTTP, local/remote MCP expose get/reply/propose; acceptance/rejection/undo
+  remain user operations. Reject stale project/review revisions and new collisions.
+- Persist accepted timeline and review status together through the existing Store
+  save, retaining ordinary clip history. Undo is a later revision, guarded by the
+  applied content signature. Existing B14/B15 fault limits are not declared solved.
+- Produce source thumbnails and waveforms in the existing cancellable queue and
+  shared process runner. Stage outputs, compare source identities and keep errors;
+  do not fabricate previews, overwrite media or create a second scheduler.
+- Reject automatic edits to unsaved drafts, fake internal-agent responses, copied
+  upstream code and claims of multi-user realtime state or full format parity.
+  Contracts, limits and actual checks are in timeline-review.md and progress.md.

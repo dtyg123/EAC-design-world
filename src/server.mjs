@@ -252,6 +252,20 @@ export async function startServer({ engine: suppliedEngine, port = Number(proces
           if (request.headers['content-type'] !== 'application/octet-stream') return json(response, 415, { error: '上传素材必须使用 application/octet-stream' });
           return json(response, 201, await engine.importUpload(decodeURIComponent(uploadMatch[1]), url.searchParams.get('name'), request));
         }
+        const mediaMatch = /^\/api\/projects\/([^/]+)\/assets\/([^/]+)\/timeline-media$/.exec(url.pathname);
+        if (mediaMatch) {
+          const projectId = decodeURIComponent(mediaMatch[1]), assetId = decodeURIComponent(mediaMatch[2]);
+          if (request.method === 'GET') return json(response, 200, await engine.handle('timeline_media', { projectId, assetId }));
+          if (request.method === 'POST') return json(response, 201, await engine.handle('job_submit', { projectId, type: 'timeline-media', params: { assetId } }));
+          return json(response, 405, { error: '素材预览仅支持 GET / POST' });
+        }
+        const reviewMatch = /^\/api\/projects\/([^/]+)\/review(\/agent)?$/.exec(url.pathname);
+        if (reviewMatch) {
+          const projectId = decodeURIComponent(reviewMatch[1]);
+          if (request.method === 'GET') return json(response, 200, await engine.handle('timeline_review', { projectId, action: 'get' }));
+          if (request.method === 'POST') return json(response, 200, await engine.handle(reviewMatch[2] ? 'timeline_review' : 'timeline_review_user', { ...await body(request), projectId }));
+          return json(response, 405, { error: '审阅仅支持 GET / POST' });
+        }
         const projectMatch = /^\/api\/projects\/([^/]+)(?:\/(assets|plan|timeline|color))?$/.exec(url.pathname);
         if (projectMatch) {
           const projectId = decodeURIComponent(projectMatch[1]);
