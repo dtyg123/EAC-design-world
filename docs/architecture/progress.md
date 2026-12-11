@@ -804,6 +804,108 @@ within the Node 22.23.5 focused suite; the exact original thresholds remain.
 An initial readiness locator matched two elements; its failure
 is retained as `request-gate-green.tap`; the corrected locator names the top nav.
 
+## 2026-12-11 — Video generation candidates and explicit adoption
+
+Extended the public OpenMotion generate/preview/select/adopt workflow from the
+pinned README only (443–458, 669). A read-only exploration agent summarized user
+behavior; no upstream implementation, tests, assets, dependencies or runtime were
+read or imported. First-frame control and all-provider parity were not established
+by that document. The independently implemented protocol is the documented OpenAI
+Videos async interface, not a claim about OpenMotion internals. See ADR-025/A39.
+Formal evidence is retained outside the checkout at
+`C:/Users/Administrator/.local/share/opencode/files/docs/eac-video-generation-2026-12-11T12-05-10-619Z/`.
+
+Configure videoApiBase/videoModel and write-only videoApiKey in the existing Settings
+page. video-generate uses the existing Store/queue and job progress/cancel lifecycle:
+multipart POST /videos, poll /videos/:id, stream /videos/:id/content. Service/model
+are captured at admission and checked at execution; credentials are private and
+snapshotted only for execution. Persist remote IDs/status/progress, reject redirects
+and unknown status/IDs, and report actual failures without provider error bodies.
+The shared generation-http module now owns URL and bounded-byte reads for both
+image and video adapters; all existing image contracts remain covered.
+
+A request produces one H.264 MP4 candidate, 4/8/12 seconds at a standard size, at most
+256 MB and within twenty minutes. Shared media operations probe and fully decode
+staged media before publication. Generation/preview do not mutate the project.
+Native/HTTP/MCP video_generations list/import validate project ownership, completed
+status, bytes/hash and current revision, then reuse asset import with a final revision
+check after probing. Import is idempotent. UI waits for unsaved drafts to be saved;
+existing timeline add/trim/speed/tracks/gaps/undo/history handle later editing.
+Cancellation stops local polling/download/decode; the remote task may keep running
+and charging, and its ID remains available. No provider cancellation is promised.
+
+Read-only review found two P2 boundaries: cancellation during final publication could
+leave a file without a completed result, and path aliases could break import/UI
+idempotence. A controlled pre-fix experiment failed exactly the late-publication,
+physical-path and interrupted-recovery assertions (3/0/3). The engine now records
+its owned output directory before writing, checks cancellation after publication
+and cleanup, and cleans failed/cancelled publication again in the queue. Startup
+under the exclusive writer lock recovers interrupted stages/fixed candidates even
+after outputRoot changes, preserving completed and unrelated files. Canonical
+physical output paths match imported assets through junctions. A further review
+found preview denied after changing outputRoot: an exact range-206 test first failed
+with 403, then the fix authorizes only completed project-owned candidate files;
+stages and failed/cancelled records are denied even under the current output root.
+Final static follow-up found no demonstrated blocker in these reviewed boundaries.
+
+The first full run exposed a new sibling React key collision between the timeline
+and candidate panel: switching projects left duplicate timelines. This was fixed
+with a unique generation key. Browser coverage asserts exactly one timeline, no
+key warning, and the unchanged older workspace upload/edit/render suite also passes.
+The first full run (638/624/1/13) and failed fixture remain retained as
+full-before-review.log. A subsequent 641/628/0/13 full run passed before the exact
+file-serving change. The next 642/628/1/13 full run exposed initial Settings values
+clearing an early API-address entry: retained Store data has an empty base, with
+the later typed model/key present, and the disabled generation click timed out.
+A deterministic held-state request confirms the old direct Settings route exposed
+editable fields before initialization (1/0/1 red). The root now shows a loading
+state until the initial request settles, then mounts the existing SettingsView.
+This prevents that early-edit schedule without changing waits, retries or assertions.
+The failed full log is full-before-settings-guard.log; the failed fixture is retained.
+The 643/629/1/13 run then exposed a second initial-load race: delayed default
+video-project selection overrode the explicit selection, so a fixture request went
+to the unrelated fixture project. The retained Store proves that project mismatch.
+A MutationObserver selects the requested project during the first project-list
+commit; the pre-fix browser test deterministically chose the wrong default (1/0/1).
+The default setter now uses the latest selection and only fills an empty value.
+The same controlled test and explicit project-ID assertions cover this schedule;
+no extra wait, retry or weaker assertion was added. Preserve
+full-before-selection-guard.log and selection-gate-first.tap. The separate polling
+test fix is recorded above and committed independently as 0e1dd8c.
+
+| Executed check | Result | Evidence in the external directory above |
+| --- | --- | --- |
+| npm ci / final build / diff check | Passed; package/lock unchanged, four prior dependency advisories retained | npm-ci.log, build-final.log |
+| Architecture | 101 modules / 514 imports / 0 cycles / 0 violations | architecture-final.log |
+| Full Node 26.7.0 npm test after final production and test changes | 644 total / 631 passed / 0 failed / 13 original skips / 0 cancelled | full-final.log |
+| Node 22.23.5 video/workspace/requests/images/engine/secrets/plugin/MCP suites | 87/87 / 0 failed / 0 skipped | node22-final.tap |
+| Final selection/video/settings/request focused suite | 19/19 / 0 failed / 0 skipped | selection-video-final.tap |
+| Review publication/alias/restart negative control | Three exact failures before repair; final suites cover all three | video-review-red.tap, review-final.json |
+| Candidate serving / initial settings / initial project selection negative controls | Each 0/1 before its fix; final suites cover all three | video-serving-red.tap, settings-gate-red.tap, selection-gate-first.tap |
+| Actual standalone runtime and original data | 5 video / 1 design / Review revision 6 unchanged; PID 20032, no writes/active jobs, 390px and no page errors | live-ui-receipt.json, live-final-receipt.json, live-video-*.png |
+
+Real Chromium configured the local fixture through Settings, submitted one multipart
+video request, decoded/sampled an actual MP4 frame, verified no auto-adoption,
+retained an unsaved cut through reload, blocked import until save, adopted one asset,
+and placed it at a real two-second start on a separate track. It retained the original
+cut and an unrelated project, showed no page/key errors and fit 390px. Provider
+failure/redirect/invalid media/size, tamper/ownership/stale revision, active/queued
+cancel, partial-download cancel, close drain, service changes, publication race,
+junction idempotence, restart cleanup and exact serving rules have focused checks.
+
+The actual standalone EAC was updated with the same original data directory (final
+PID 20032). Its video candidate panel is visible and honestly disables submission
+without a configured service. Browser acceptance made no API writes; five video
+projects, one design project and Review revision 6 compare unchanged, with no active
+jobs, no page errors and a 390px layout. No reauthenticated DSH or native Qt acceptance
+is claimed. Real cloud generation/quality needs the user's configured Videos-compatible
+API/model/key; this fixture does not validate a commercial model. First-frame input,
+video-provider catalogs, masks/multiple image references, realtime shared drafts and
+social publishing remain outside this increment. Historical A28/A29/A32 and prior
+transaction limits remain unresolved. Reference/experiment helpers were removed;
+formal evidence and failure data stay preserved outside the source tree. No merge,
+release or server deployment is part of this work.
+
 ## Retained failures and diagnostic limits
 
 - **A28, unresolved:** first closing Node 22 failed two-slide captureScreenshot without a format label;

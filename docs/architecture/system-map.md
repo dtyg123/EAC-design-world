@@ -18,6 +18,10 @@ flowchart TD
   Engine --> Composition[Pure editable-motion document]
   Engine --> Images[Image provider requests and candidate validation]
   Images --> Media
+  Engine --> Videos[Video provider requests and candidate validation]
+  Videos --> Media
+  Images --> GenerationHTTP[Generation URL and bounded response rules]
+  Videos --> GenerationHTTP
   UI --> Composition
   Media --> Motion
   HTTP --> Maintenance[Maintenance / signed updates]
@@ -49,6 +53,12 @@ flowchart TD
 - Video: transports call engine operations; engine coordinates Store revisions and
   the job queue. UI owns drafts only. Media reads validated job/project inputs and
   publishes accepted outputs; it does not take over persisted project ownership.
+  Generated video candidates stay in existing queue jobs until explicitly adopted.
+  The adapter calls a configured Videos-compatible service, persists remote ID/status,
+  streams bounded downloads into stages and probes/decodes them with the media runner.
+  Adoption checks candidate ownership/hash and the current project revision, then
+  uses normal asset import; it does not automatically change the timeline. UI guards
+  unsaved drafts. Cancelling local work cannot guarantee that a remote render stops.
 - Review: timeline comments/proposals live in the existing Store under an independent
   review revision. The engine reuses timeline validation; only explicit user acceptance
   changes the video. Source thumbnail/waveform jobs reuse the existing queue/runner.

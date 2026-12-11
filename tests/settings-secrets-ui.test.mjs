@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 import { createEngine } from '../src/engine.mjs';
 import { startServer } from '../src/server.mjs';
 
-const SECRET_KEYS = ['pexelsApiKey', 'pixabayApiKey', 'jamendoClientId', 'imageApiKey'];
+const SECRET_KEYS = ['pexelsApiKey', 'pixabayApiKey', 'jamendoClientId', 'imageApiKey', 'videoApiKey'];
 
 let directory;
 let engine;

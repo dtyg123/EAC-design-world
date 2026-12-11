@@ -19,10 +19,11 @@ import { localVoiceCapability } from './local-voice.mjs';
 import { validateClipMotion } from './clip-motion.mjs';
 import { motionFromHtml, motionToHtml } from './motion-composition.mjs';
 import { generateImageCandidates, imageGenerationStatus, prepareImageGeneration, readImageCandidate, storeImageReference, validateImageSettings } from './image-generation.mjs';
+import { discardVideoGeneration, generateVideoCandidate, prepareVideoGeneration, videoGenerationStatus, validateVideoSettings, verifyGeneratedVideo } from './video-generation.mjs';
 import { prepareShotPlan, planFingerprint, renderFingerprint, readProductionBoard,
   assembleShotPlan, requireProductionTimeline, reviewProduction } from './production.mjs';
 
-const jobTypes = new Set(['record-browser', 'record-desktop', 'analyze', 'beats', 'transcribe', 'rough-cut', 'captions', 'voice', 'compose', 'render', 'render-template', 'render-motion', 'image-generate', 'produce', 'grade-preview', 'scopes', 'stock-download', 'export', 'timeline-media']);
+const jobTypes = new Set(['record-browser', 'record-desktop', 'analyze', 'beats', 'transcribe', 'rough-cut', 'captions', 'voice', 'compose', 'render', 'render-template', 'render-motion', 'image-generate', 'video-generate', 'produce', 'grade-preview', 'scopes', 'stock-download', 'export', 'timeline-media']);
 const finite = (n, fallback, min, max) => {
   const value = n === undefined ? fallback : Number(n);
   if (!Number.isFinite(value) || value < min || value > max) throw new Error(`数值必须在 ${min} 与 ${max} 之间`);
@@ -52,7 +53,8 @@ const SECRET_SETTINGS = Object.freeze({
   pexelsApiKey: 'pexelsApiKeyConfigured',
   pixabayApiKey: 'pixabayApiKeyConfigured',
   jamendoClientId: 'jamendoClientIdConfigured',
-  imageApiKey: 'imageApiKeyConfigured'
+  imageApiKey: 'imageApiKeyConfigured',
+  videoApiKey: 'videoApiKeyConfigured'
 });
 const configured = (value) => typeof value === 'string' ? value.trim().length > 0 : Boolean(value);
 function withoutSecrets(settings) {
@@ -171,7 +173,7 @@ async function acquireWriterLock(directory) {
   }
 }
 
-export async function createEngine({ dataDir, transcribeMedia: suppliedTranscriber, stageImageReference = storeImageReference } = {}) {
+export async function createEngine({ dataDir, transcribeMedia: suppliedTranscriber, stageImageReference = storeImageReference, videoGenerationOptions = {} } = {}) {
   const store = new Store(dataDir);
   await mkdir(store.root, { recursive: true });
   const directory = await realpath(store.root);
@@ -179,6 +181,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
   let designStore;
   try {
     await store.init();
+    for (const job of store.state.jobs) if (job.type === 'video-generate' && ['failed', 'cancelled'].includes(job.status)) await discardVideoGeneration(job);
     // Store.init has marked interrupted jobs failed; no input from the old process is live.
     const imageInputs = join(store.root, 'image-inputs');
     const inputs = await readdir(imageInputs, { withFileTypes: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
@@ -256,7 +259,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
       createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
     };
   }
-  async function importAsset(projectId, file, signal) {
+  async function importAsset(projectId, file, signal, expectedRevision) {
     const path = await realpath(resolve(file));
     if (!(await stat(path)).isFile()) throw new Error('素材不是文件');
     const probe = await (await getMedia()).probeMedia(path, { signal });
@@ -270,7 +273,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
       if (!p.assets.some((asset) => asset.path === path)) {
         p.assets.push({ id: randomUUID(), path, name: basename(path), kind, duration, probe, importedAt: new Date().toISOString() });
       }
-    });
+    }, expectedRevision);
   }
   function importUpload(projectId, name, stream) {
     const controller = new AbortController();
@@ -369,6 +372,17 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
   }
   async function runJob(job, signal) {
     const params = job.params || {};
+    if (job.type === 'video-generate') {
+      const settings = { ...store.state.settings };
+      job.videoOutputDir = await jobOutput(job, 'video-generation');
+      await store.save();
+      return generateVideoCandidate({ ...videoGenerationOptions, params,
+        settings, outputDir: job.videoOutputDir, signal,
+        onRemote: async remote => {
+          job.remote = remote;
+          await updateProgress(job, Math.min(0.95, remote.progress / 100), `视频生成：${remote.status}`);
+        } });
+    }
     if (job.type === 'image-generate') {
       const settings = { ...store.state.settings };
       try { return await generateImageCandidates({ params, settings, outputDir: await jobOutput(job, 'images'), referencePath: imageReferencePath(job), signal }); }
@@ -638,6 +652,10 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
         } catch (error) {
           job.status = controller.signal.aborted ? 'cancelled' : 'failed';
           job.error = error.message;
+          if (job.type === 'video-generate') {
+            try { await discardVideoGeneration(job); }
+            catch (cleanup) { job.error += `；视频文件清理失败：${cleanup.message}`; }
+          }
         } finally {
           job.finishedAt = new Date().toISOString();
           controllers.delete(job.id);
@@ -803,7 +821,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
     },
     async settingsUpdate(input) {
       if (closed) throw new Error('EAC 服务已关闭');
-      const allowed = ['outputRoot', 'ttsVoice', 'quality', 'pexelsApiKey', 'pixabayApiKey', 'jamendoClientId', 'jianyingDraftRoot', 'imageApiBase', 'imageModel', 'imageApiKey'];
+      const allowed = ['outputRoot', 'ttsVoice', 'quality', 'pexelsApiKey', 'pixabayApiKey', 'jamendoClientId', 'jianyingDraftRoot', 'imageApiBase', 'imageModel', 'imageApiKey', 'videoApiBase', 'videoModel', 'videoApiKey'];
       // Validate every provided value before touching the store so a rejected field can
       // never leave a partial settings mutation behind.
       const next = {};
@@ -815,6 +833,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
         next[key] = Object.hasOwn(SECRET_SETTINGS, key) ? input[key].trim() : input[key];
       }
       validateImageSettings({ ...store.state.settings, ...next });
+      validateVideoSettings({ ...store.state.settings, ...next });
       Object.assign(store.state.settings, next);
       await store.save();
       return publicSettings(store.state.settings);
@@ -824,6 +843,12 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
         const target = await realpath(resolve(file));
         const imageInputs = await realpath(join(store.root, 'image-inputs')).catch(() => join(store.root, 'image-inputs'));
         if (childOf(imageInputs, target)) return false;
+        for (const job of store.state.jobs) {
+          if (job.type !== 'video-generate' || typeof job.videoOutputDir !== 'string') continue;
+          const generated = await realpath(job.videoOutputDir).catch(() => resolve(job.videoOutputDir));
+          if (childOf(generated, target)) return job.status === 'completed' && job.result?.path === target
+            && store.state.projects.some(project => project.id === job.projectId);
+        }
         const output = await realpath(resolve(store.state.settings.outputRoot)).catch(() => resolve(store.state.settings.outputRoot));
         return childOf(output, target) || store.state.projects.some((p) => p.assets.some((a) => a.path === target));
       } catch { return false; }
@@ -895,7 +920,21 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
           const path = resolveShotcraftPath(template.preview.replace(/^\//, ''));
           if (!path || extname(path).toLowerCase() !== '.mp4') throw new Error('Shotcraft 本地 MP4 预览素材不存在');
           return importAsset(args.projectId, path);
-        }        case 'timeline_plan': return plan(args.projectId, args);
+        }
+        case 'video_generations': {
+          const project = store.project(args.projectId);
+          const jobs = store.state.jobs.filter(job => job.projectId === project.id && job.type === 'video-generate');
+          if (args.action === 'list') return { provider: videoGenerationStatus(store.state.settings), jobs: structuredClone(jobs) };
+          if (args.action !== 'import') throw new Error('action 必须为 list 或 import');
+          if (!Number.isInteger(args.revision) || project.revision !== args.revision) throw new Error('项目修订已变化，请保存编排并刷新后采纳视频');
+          const job = jobs.find(item => item.id === args.jobId && item.status === 'completed' && item.result?.path);
+          if (!job) throw new Error('视频候选不存在、未完成或不属于此项目');
+          await verifyGeneratedVideo(job.result);
+          if (store.project(project.id).revision !== args.revision) throw new Error('项目修订已变化，请保存编排并刷新后采纳视频');
+          if (project.assets.some(asset => asset.path === job.result.path)) return structuredClone(project);
+          return importAsset(project.id, job.result.path, undefined, args.revision);
+        }
+        case 'timeline_plan': return plan(args.projectId, args);
         case 'color_workflow': {
           const project = store.project(args.projectId);
           if (args.action === 'match-shots') {
@@ -987,6 +1026,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
             if (project.kind !== 'motion') throw new Error('请选择动效设计项目');
             args = { ...args, params: prepareImageGeneration(args.params, store.state.settings) };
           }
+          if (args.type === 'video-generate') args = { ...args, params: prepareVideoGeneration(args.params, store.state.settings) };
           if (args.type === 'timeline-media') {
             const asset = project.assets.find(item => item.id === args.params?.assetId);
             if (!asset) throw new Error('请选择项目内素材');

@@ -29,7 +29,7 @@ The user-requested comment/proposal loop is independently implemented here.
 | Projects, revisions and reuse | Existing video Store/history and separate immutable design artifacts; old versions/drafts remain available. Motion MP4 can become video media without flattening its editable source project. |
 | Reference-led shot planning | Existing production board, material analysis, shot/script plan, human confirmation, timeline assembly, review sheets and QA. No automatic arbitrary-reference reconstruction guarantee. |
 | Templates and design references | Existing EAC catalog/adapters and licensed optional sources stay independent. No OpenMotion templates, source library, Motion.md collection or media was imported. |
-| Image/video generation and candidates | Built-in configurable image-generation requests, persisted candidate batches, preview, add/replace, draft undo and immutable save. Replacement preserves timing/animation and layer properties. Uses OpenAI Images-compatible services; cloud provider acceptance requires configured credentials. Reference-image editing sends the selected raster to a compatible images/edits service; cloud acceptance requires an editing model. Built-in video generation remains unimplemented. |
+| Image/video generation and candidates | Built-in configurable image-generation requests, persisted candidate batches, preview, add/replace, draft undo and immutable save. Replacement preserves timing/animation and layer properties. Uses OpenAI Images-compatible services; cloud provider acceptance requires configured credentials. Reference-image editing sends the selected raster to a compatible images/edits service; cloud acceptance requires an editing model. Video candidates use a separately configurable Videos-compatible asynchronous service; preview then explicitly import into an existing video project. No all-provider or first-frame guarantee. |
 | Music, voice and captions | Existing local compose/voice/transcription/caption paths are reused with real capability errors. Third-party provider/model parity is not implemented; optional ASR still needs its model. |
 | Additional design scenes | Existing website/deck/document/image artifacts retain their source editing, preview and export. Specialized upstream scene protocols and bundle formats are not imported. |
 | Multi-agent shared projects | Existing local service identity and revision conflict checks remain. Comments persist independently; unsaved drafts, live cursors and remote team editing are not synchronized. |
@@ -50,8 +50,8 @@ name/order, timing, geometry, transforms, opacity, visibility and keyframes stay
 unchanged. Adoption uses the normal local draft/undo history; explicit Save creates
 an immutable revision with the existing conflict check. Generation and candidate
 preview never change an artifact or an unsaved draft. Both text-to-image and
-reference-image edits feed these same candidates; built-in video generation remains
-unimplemented.
+reference-image edits feed these same image candidates. Generated video candidates
+use the separate video-project workflow below.
 
 Reference-image editing uses the same queue and candidate workflow. Select an image
 layer, open **图像候选**, set **生成方式 → 参考所选图片编辑**, and describe the
@@ -172,6 +172,53 @@ without converting or flattening the original editable motion project. Browser
 preview covers cuts, overlap, speed and source audio. LUTs, grading, digital camera
 motion, captions and final audio mixing are checked in the rendered result;
 browser codec support and 100% preview volume are explicit UI limits.
+
+## Generated video candidates
+
+In **视频剪辑**, choose an existing project and open **生成视频候选** below
+the timeline. In Settings, configure a Videos-compatible API base, video model ID
+and write-only key. The key stays masked; untouched saves preserve it and an explicit
+clear removes it. Loopback HTTP may omit a key; remote services require HTTPS and
+a key. Configured status is not a remote availability or model-quality check.
+
+Enter the shot description, choose 4/8/12 seconds and a supported landscape/portrait
+size, then submit. The existing `video-generate` queue job calls multipart
+`POST /videos`, polls `GET /videos/:id` and retrieves `/videos/:id/content`. Endpoint
+and model are captured at admission; a queued job rejects changes before execution.
+Credentials are captured only when executing and are never persisted in job params
+or returned through public settings/jobs. Remote IDs/status/progress remain visible;
+provider failures are reported without exposing response bodies or credential-bearing
+transport errors. Requests reject redirects and arbitrary external result URLs.
+
+Each request produces one candidate, at most 256 MB, within a twenty-minute deadline.
+Downloads stream into a private stage and must probe as H.264 MP4 with the requested
+size and duration (within 0.25 seconds), then decode with the shared media runner.
+Only validated output is published. Local cancellation/close stops polling, download
+and decoding and removes its stage and uncommitted publication. The job records its
+owned output directory before writing; startup removes interrupted/failed/cancelled
+publications and strictly named stages there, including after outputRoot changes,
+while preserving completed candidates and unrelated files. It cannot promise that the provider stops
+rendering or charging. The remote ID is retained for provider-side investigation.
+
+Watch the real playable candidate before **采纳为项目素材**. Generation and preview
+do not change the project or its timeline. Adoption waits for the current draft to
+be saved, verifies ownership and output SHA256/size, requires the current revision,
+and rechecks it through existing asset import after probing. Published paths are
+canonical physical paths, matching imported assets even through directory aliases.
+Reimport is idempotent
+at the current revision. Then use **添加项目素材** and normal timeline editing to
+set tracks/gaps/trim/speed and save; existing history and undo remain available.
+
+Native/HTTP/MCP callers use `video_generations` with `action=list|import`,
+`projectId`, and for import `jobId` plus `revision`. Dedicated HTTP routes are
+GET/POST `/api/projects/:projectId/generations`; submit/cancel use existing jobs
+endpoints. Generic HTTP tool dispatch remains closed to this mutating operation.
+No second project store, scheduler or provider gateway is introduced.
+
+This independently implements text-to-video candidates for the chosen protocol;
+first-frame input, multi-reference video, provider catalogs and all-model parity
+are not implemented. Tests use an explicitly labeled local fixture with real MP4
+decoding and Chromium. Cloud model acceptance needs the user's configured service.
 
 ## Timeline collaboration
 

@@ -2,19 +2,10 @@ import { mkdir, mkdtemp, readFile, writeFile, rename, rm, stat } from 'node:fs/p
 import { dirname, join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { probeMedia, runMediaProcess } from './media/index.mjs';
+import { generationUrl as imageUrl, loopbackUrl as loopback, limitedBytes } from './generation-http.mjs';
 
 const maxImageBytes = 3 * 1024 * 1024;
 const sizes = new Set(['1024x1024', '1536x1024', '1024x1536']);
-const loopback = url => ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-function imageUrl(value, { base = false } = {}) {
-  let url;
-  try { url = new URL(value); } catch { throw new Error('图像服务地址必须是有效 URL'); }
-  if (url.username || url.password || url.hash || (base && url.search)
-    || (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback(url)))) {
-    throw new Error('图像服务须使用 HTTPS（本机服务可用 HTTP），地址不能含凭据或片段；API 地址不能含查询参数');
-  }
-  return url;
-}
 export function validateImageSettings(settings) {
   const base = String(settings.imageApiBase || '').trim().replace(/\/+$/, '');
   const model = String(settings.imageModel || '').trim();
@@ -37,19 +28,6 @@ export function prepareImageGeneration(params = {}, settings) {
   if (params.referenceImage !== undefined) referenceBytes(params.referenceImage);
   return { prompt: params.prompt.trim(), count, size, base: provider.base, model: provider.model,
     ...(params.referenceImage !== undefined ? { referenceImage: params.referenceImage } : {}) };
-}
-async function limitedBytes(response, maximum, signal) {
-  if (Number(response.headers.get('content-length')) > maximum) { await response.body?.cancel(); throw new Error('图像服务响应超过大小限制'); }
-  const chunks = [];
-  let bytes = 0;
-  for await (const chunk of response.body || []) {
-    signal.throwIfAborted();
-    bytes += chunk.length;
-    if (bytes > maximum) throw new Error('图像服务响应超过大小限制');
-    chunks.push(chunk);
-  }
-  signal.throwIfAborted();
-  return Buffer.concat(chunks);
 }
 function rasterType(buffer) {
   if (buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'png';

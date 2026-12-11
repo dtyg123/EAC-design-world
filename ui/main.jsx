@@ -35,7 +35,7 @@ const productionCapabilities = new Set(['ffmpeg', 'browser', 'desktop', 'voice',
 const embeddedInHost = window.parent !== window;
 if (embeddedInHost) document.documentElement.setAttribute('data-embedded', '');
 const editableSettings = settings => ({ outputRoot: settings.outputRoot || '', ttsVoice: settings.ttsVoice || '', quality: settings.quality || 'draft',
-  jianyingDraftRoot: settings.jianyingDraftRoot || '', imageApiBase: settings.imageApiBase || '', imageModel: settings.imageModel || '' });
+  jianyingDraftRoot: settings.jianyingDraftRoot || '', imageApiBase: settings.imageApiBase || '', imageModel: settings.imageModel || '', videoApiBase: settings.videoApiBase || '', videoModel: settings.videoModel || '' });
 // Provider credentials are write-only: the API returns only *Configured booleans, never key values.
 // An untouched secret is omitted from the save body so the stored value stays exactly as it is.
 const secretSettings = [
@@ -43,6 +43,7 @@ const secretSettings = [
   ['pixabayApiKey', 'Pixabay API Key', 'pixabay.com/api/docs 免费注册'],
   ['jamendoClientId', 'Jamendo Client ID', 'devportal.jamendo.com 免费注册（CC 配乐）'],
   ['imageApiKey', '图像 API Key', '填写图像服务密钥'],
+  ['videoApiKey', '视频 API Key', '填写视频服务密钥'],
 ];
 const secretConfigured = (settings, key) => Boolean(settings?.[`${key}Configured`]);
 const pickerIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
@@ -337,6 +338,9 @@ function SettingsView({ settings, capabilities, onSave, busy, connected }) {
         <div className="section-heading small"><FileImage size={16} /><div><h3>图像生成服务</h3><p>支持 OpenAI Images 兼容接口；按服务实际用量计费，本机服务可不填密钥</p></div></div>
         <div className="form-row"><label>图像 API 地址<input aria-label="图像 API 地址" value={draft.imageApiBase} placeholder="https://api.example.com/v1" onChange={event => set('imageApiBase', event.target.value)} /></label><label>图像模型<input aria-label="图像模型" value={draft.imageModel} placeholder="填写服务支持的模型 ID" onChange={event => set('imageModel', event.target.value)} /></label></div>
         <SecretField settingKey="imageApiKey" label="图像 API Key" hint="填写图像服务密钥" configured={secretConfigured(settings, 'imageApiKey')} value={secrets.imageApiKey} cleared={cleared.has('imageApiKey')} disabled={Boolean(busy)} onChange={value => setSecret('imageApiKey', value)} onClear={() => clearSecret('imageApiKey')} />
+        <div className="section-heading small"><Film size={16} /><div><h3>视频生成服务</h3><p>支持 OpenAI Videos 兼容异步接口；按服务实际用量计费，本机服务可不填密钥</p></div></div>
+        <div className="form-row"><label>视频 API 地址<input aria-label="视频 API 地址" value={draft.videoApiBase} placeholder="https://api.example.com/v1" onChange={event => set('videoApiBase', event.target.value)} /></label><label>视频模型<input aria-label="视频模型" value={draft.videoModel} placeholder="填写支持视频生成的模型 ID" onChange={event => set('videoModel', event.target.value)} /></label></div>
+        <SecretField settingKey="videoApiKey" label="视频 API Key" hint="填写视频服务密钥" configured={secretConfigured(settings, 'videoApiKey')} value={secrets.videoApiKey} cleared={cleared.has('videoApiKey')} disabled={Boolean(busy)} onChange={value => setSecret('videoApiKey', value)} onClear={() => clearSecret('videoApiKey')} />
         <div className="settings-actions"><span className="muted">{dirty ? '有未保存的更改' : '配置与服务保持同步'}</span><Button icon={Check} variant="primary" busy={busy} disabled={!connected || !dirty} type="submit">保存设置</Button></div>
       </form>}
       {section === 'capabilities' && <div className="settings-capabilities">
@@ -776,7 +780,7 @@ function App() {
         <WorkflowView key={`workflow-${project?.id || 'none'}`} project={project} template={templateId ? selectedTemplate : null} busy={busy} onJob={runJob} onPlan={planProject} jobs={projectJobs} capabilities={data.capabilities} connected={connected} settings={data.settings} exportFocus={exportFocus} /></>}
       {view === 'jobs' && <><div className="jobs-toolbar"><div className="filter-tabs">{[['all', '全部任务'], ['active', '进行中'], ['completed', '已完成'], ['failed', '失败']].map(([id, label]) => <button key={id} className={jobFilter === id ? 'selected' : ''} onClick={() => setJobFilter(id)}>{label}{id === 'active' && <span className="count">{activeJobs.length}</span>}</button>)}</div><IconButton icon={RefreshCw} label="刷新任务" onClick={refresh} /></div><JobList jobs={data.jobs.filter(job => jobFilter === 'all' || (jobFilter === 'active' ? isActive(job) : job.status === jobFilter))} onCancel={cancelJob} busy={busy} projects={data.projects} /></>}
       {view === 'assets' && <AssetsView project={project} jobs={data.jobs} onImport={importAsset} busy={busy === 'asset'} />}
-      {view === 'settings' && <SettingsView settings={data.settings} capabilities={data.capabilities} connected={connected} onSave={draft => mutate('settings', () => api('/settings', { method: 'PUT', body: draft }), '设置已保存')} busy={busy === 'settings'} />}
+      {view === 'settings' && (loading ? <p role="status">正在读取设置…</p> : <SettingsView settings={data.settings} capabilities={data.capabilities} connected={connected} onSave={draft => mutate('settings', () => api('/settings', { method: 'PUT', body: draft }), '设置已保存')} busy={busy === 'settings'} />)}
       {view === 'maintenance' && <MaintenancePanel notify={notify} />}
       </div>
       {view !== 'settings' && <footer className="page-footer"><span>EAC design world<span className="footer-divider">/</span>让创作有序发生</span><span><span className={`availability ${connected ? 'available' : ''}`} />{connected ? '工作空间已同步' : loading ? '正在连接' : '离线浏览'}</span></footer>}

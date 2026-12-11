@@ -48,7 +48,7 @@ export function resultWarnings(result) {
 }
 
 export const jobNames = {
-  'render-motion': '动效合成导出', 'image-generate': '图像候选生成', 'timeline-media': '时间线缩略图与波形',
+  'render-motion': '动效合成导出', 'image-generate': '图像候选生成', 'video-generate': '视频候选生成', 'timeline-media': '时间线缩略图与波形',
   'record-browser': '网页录制', render: '项目渲染', compose: '原创配乐',
   voice: '旁白生成', analyze: '素材分析', 'render-template': '模板渲染',
   produce: '一键制作', 'record-desktop': '桌面录制', beats: '节拍分析',

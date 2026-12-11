@@ -240,6 +240,13 @@ export async function startServer({ engine: suppliedEngine, port = Number(proces
         }
         if (url.pathname === '/api/projects' && request.method === 'POST') return json(response, 201, await engine.handle('project_create', await body(request)));
         if (url.pathname === '/api/jobs' && request.method === 'POST') return json(response, 202, await engine.handle('job_submit', await body(request)));
+        const generationMatch = /^\/api\/projects\/([^/]+)\/generations$/.exec(url.pathname);
+        if (generationMatch) {
+          const projectId = decodeURIComponent(generationMatch[1]);
+          if (request.method === 'GET') return json(response, 200, await engine.handle('video_generations', { projectId, action: 'list' }));
+          if (request.method === 'POST') return json(response, 200, await engine.handle('video_generations', { ...await body(request), projectId, action: 'import' }));
+          return json(response, 405, { error: '视频候选仅支持 GET / POST' });
+        }
         const productionMatch = /^\/api\/projects\/([^/]+)\/production(\/review)?$/.exec(url.pathname);
         if (productionMatch) {
           const projectId = decodeURIComponent(productionMatch[1]);

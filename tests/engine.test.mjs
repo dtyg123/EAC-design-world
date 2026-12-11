@@ -149,7 +149,7 @@ test('storage persists projects and only accepts production settings', () => set
   await engine.settingsUpdate({ quality: 'draft', ttsVoice: '' });
   const state = await engine.state();
   assert.equal(state.templates.filter(item => !['motion-web', 'onetake', 'video-shotcraft'].includes(item.source)).length, 17);
-  assert.deepEqual(Object.keys(state.settings).sort(), ['imageApiBase', 'imageApiKeyConfigured', 'imageModel', 'jamendoClientIdConfigured', 'jianyingDraftRoot', 'outputRoot', 'pexelsApiKeyConfigured', 'pixabayApiKeyConfigured', 'quality', 'ttsVoice']);
+  assert.deepEqual(Object.keys(state.settings).sort(), ['imageApiBase', 'imageApiKeyConfigured', 'imageModel', 'jamendoClientIdConfigured', 'jianyingDraftRoot', 'outputRoot', 'pexelsApiKeyConfigured', 'pixabayApiKeyConfigured', 'quality', 'ttsVoice', 'videoApiBase', 'videoApiKeyConfigured', 'videoModel']);
   const disk = JSON.parse(await readFile(engine.store.file, 'utf8'));
   assert.equal(disk.projects[0].title, 'Persistent');
   assert.equal(disk.settings.quality, 'draft');

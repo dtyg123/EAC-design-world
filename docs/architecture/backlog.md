@@ -48,6 +48,8 @@ the old implementation has gone, checks pass, and the result is independently re
 
 | A38 | P1 / implemented; verification in progress.md | Reference-image-conditioned editing from the selected motion image, including unsaved imports | Optional input snapshot in existing image jobs, multipart Images-compatible edit request, shared decode/cancellation and explicit candidate adoption; preserve original timing/animation and immutable history; model must support editing, no video/mask/multi-reference parity; ADR-024 |
 
+| A39 | P1 / implemented; verification in progress.md | Video generation candidates with explicit preview and adoption into an existing video project | Existing queue and write-only settings; Videos-compatible async requests, remote IDs/progress, bounded streamed download and real H.264 decode, ownership/hash/revision checks through asset import; browser drafts and independent tracks retained. Real cloud-model acceptance requires user configuration; no first-frame, all-provider or remote-cancel guarantee; ADR-025 |
+
 ## Requires confirmation
 
 The proposed A22 human-selection-wins behavior needs a product decision because it

@@ -3,6 +3,7 @@ import { Film, Plus, RefreshCw, Upload } from 'lucide-react';
 import { api, downloadUrl, fileUrl, statusNames } from './api';
 import Dialog from './Dialog';
 import TimelineEditor from './TimelineEditor';
+import VideoGeneration from './VideoGeneration';
 
 export default function VideoWorkspace({ notify, source, onSourceUsed, onBusy }) {
   const [state, setState] = useState({ projects: [], jobs: [], gradingPresets: [] });
@@ -41,7 +42,7 @@ export default function VideoWorkspace({ notify, source, onSourceUsed, onBusy })
     return () => { mounted.current = false; controller.abort(); clearTimeout(timer); };
   }, [refresh]);
   useEffect(() => {
-    if (!projectId && state.projects.length) setProjectId(state.projects[0].id);
+    if (!projectId && state.projects.length) setProjectId(current => current || state.projects[0].id);
   }, [state.projects, projectId]);
   useEffect(() => {
     try { if (projectId) sessionStorage.setItem('eac:video-project', projectId); } catch { /* Selection is optional browser state. */ }
@@ -97,6 +98,13 @@ export default function VideoWorkspace({ notify, source, onSourceUsed, onBusy })
     notify(`已提交修订 ${revision} 的 MP4 导出`);
   });
   const jobs = state.jobs.filter(job => job.projectId === project?.id && job.type === 'render').slice(0, 4);
+  const importGenerated = job => {
+    if (!project || dirty) return;
+    mutate('import', async () => {
+      const updated = await api(`/projects/${encodeURIComponent(project.id)}/generations`, { method: 'POST', body: { jobId: job.id, revision: project.revision } });
+      updateProject(updated); notify('视频已采纳为项目素材，请从「添加项目素材」加入时间线');
+    });
+  };
   const outputs = state.jobs.filter(job => job.status === 'completed' && ['render', 'render-motion', 'render-template'].includes(job.type) && job.result?.path);
   return <section className="video-workspace" aria-label="视频剪辑工作区" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); importFiles(Array.from(event.dataTransfer.files)); }}>
     <div className="section-toolbar"><div className="section-title"><Film size={17} /><h2>视频剪辑</h2></div><div className="button-row">
@@ -116,6 +124,7 @@ export default function VideoWorkspace({ notify, source, onSourceUsed, onBusy })
         <p className="muted">{project.assets.length} 个项目素材 · {project.width} × {project.height} · {project.fps} fps{dirty ? ' · 请先保存编排，再导入新素材' : ''}{busy === 'import' ? ' · 正在导入…' : ''}</p>
       </div>
       <TimelineEditor key={project.id} project={project} presets={state.gradingPresets} busy={Boolean(busy)} onSave={save} onExport={render} exportLabel="导出 MP4" onDirty={setDirty} showPreview showReview onReviewUpdate={updateProject} />
+      <VideoGeneration key={`generation:${project.id}`} project={project} busy={busy} dirty={dirty} onImport={importGenerated} notify={notify} />
       {jobs.map(job => <div className="video-export" key={job.id} role={job.status === 'failed' ? 'alert' : 'status'}>
         <span>修订 {job.params?.revision ?? job.result?.sourceRevision ?? '—'} · {statusNames[job.status]} · {Math.round((job.progress || 0) * 100)}%{job.error ? ` · ${job.error}` : ''}</span>
         {['queued', 'running'].includes(job.status) && <button className="button secondary" disabled={Boolean(busy)} onClick={() => mutate('cancel', async () => { await api(`/jobs/${job.id}/cancel`, { method: 'POST' }); await refresh(); })}>取消视频导出</button>}

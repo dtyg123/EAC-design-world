@@ -307,3 +307,39 @@ transcripts remain in Git at `830003b`; this file keeps decisions and their limi
   text-only scope; video models, multi-reference/mask editing and all-provider parity
   remain unimplemented. Fixture transport/Chromium evidence cannot establish cloud
   image-model quality or provider availability. Actual checks are in progress.md.
+
+## ADR-025 — Generated video candidates reuse project jobs and media imports
+
+- Reproduce the publicly documented generate/preview/select/adopt behavior from the
+  pinned OpenMotion README (443–458, 669), without reading implementation code or
+  importing source/assets/dependencies/runtime. First-frame controls are not confirmed
+  by that document and are outside this increment.
+- Configure `videoApiBase`, `videoModel` and write-only `videoApiKey` independently
+  from image settings. Target the documented OpenAI Videos asynchronous protocol:
+  multipart POST `/videos`, GET `/videos/:id`, then `/videos/:id/content`. Accept
+  4/8/12 seconds and standard landscape/portrait sizes. Do not imply compatibility
+  with all providers or silently translate unsupported protocols.
+- Use `video-generate` in the existing Store/queue. Snapshot endpoint/model at admission
+  and credentials at execution; reject changed endpoint/model before execution.
+  Persist bounded remote IDs/status/progress, never arbitrary provider error bodies
+  or credentials. Share generation URL/bounded-response rules with images, while
+  retaining each adapter's domain validation.
+- Stream at most 256 MB under a twenty-minute deadline into a job-owned stage. Probe
+  dimensions/duration, require H.264 MP4 and decode through the shared cancellable
+  media runner before atomic publication. Check abort after publication and cleanup,
+  and clean unpublished results again before cancelled/failed job registration. Record
+  the job-owned output directory before writing; exclusive startup recovers strict
+  stage names and the fixed candidate for failed/cancelled/interrupted jobs, even if
+  outputRoot changed, without removing completed candidates or unrelated files.
+  Local cancellation stops polling/download/decoding; the remote provider may continue
+  rendering and charging. Keep its ID for diagnosis; do not claim remote cancellation.
+- Native/HTTP/MCP `video_generations` list/import share one engine implementation.
+  Only completed candidates belonging to that project can be imported. Verify saved
+  bytes/hash and require the current project revision, including at the final Store
+  update after probing. Canonical physical output paths match imported asset paths
+  through aliases. Reimport at the current revision is idempotent. Import adds
+  an ordinary asset; existing timeline operations separately choose timing/tracks.
+- UI never owns persisted candidate state. Preview/generation do not mutate projects;
+  adoption waits for unsaved timeline edits to be saved and uses existing conflicts,
+  history, drafts and undo. Use local provider fixtures plus real FFmpeg/Chromium
+  validation; cloud generation quality/availability requires a configured real service.

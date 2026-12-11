@@ -55,6 +55,12 @@ export function mcpRoute(name, args = {}) {
       if (args.action === 'list') return ['GET', images];
       if (args.action === 'read') return ['GET', `${images}/${encodeURIComponent(args.candidateId)}`];
       throw new Error('action 必须为 list 或 read');
+    },
+    video_generations: () => {
+      const generations = `${project}/generations`;
+      if (args.action === 'list') return ['GET', generations];
+      if (args.action === 'import') return ['POST', generations, args];
+      throw new Error('action 必须为 list 或 import');
     }
   };
   const route = routes[name];

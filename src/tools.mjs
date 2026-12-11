@@ -58,7 +58,7 @@ export const toolDefinitions = [
     provider: { type: 'string', enum: ['pexels', 'pixabay', 'jamendo', 'commons'], description: '可选，指定素材源' },
     perPage: number('每页数量 1-24，默认 12')
   }, ['query', 'kind']) },
-  { name: 'job_submit', description: '执行真实制作任务并返回 job ID。类型：record-browser、record-desktop、analyze、beats、transcribe、rough-cut、captions、voice、compose、render、render-template、render-motion、image-generate、produce、grade-preview、scopes、stock-download、export。transcribe 生成带时间戳的本地转录和 SRT；rough-cut 提议去除停顿；captions 用 assetId 将转录映射到时间线并烧录字幕。produce 串起录制/导入、配音、配乐、剪辑与质检。grade-preview 生成调色前后对比帧与统计护栏，供视觉审查迭代。scopes 生成波形+矢量示波器图（默认用最近成片）。beats 分析配乐节拍（卡点剪辑依据）。stock-download 下载网络素材/配乐并导入项目（setAsMusic 直接设为配乐）。export 导出剪映草稿/Premiere FCP7 XML/SRT/.cube LUT 供人工续剪。image-generate 为动效设计项目生成图像候选，参数与采纳约束见 motion_images；生成不自动修改工程。轮询 job_status 并检查输出，失败必须报告。', inputSchema: object({
+  { name: 'job_submit', description: '执行真实制作任务并返回 job ID。类型：record-browser、record-desktop、analyze、beats、transcribe、rough-cut、captions、voice、compose、render、render-template、render-motion、image-generate、video-generate、produce、grade-preview、scopes、stock-download、export。transcribe 生成带时间戳的本地转录和 SRT；rough-cut 提议去除停顿；captions 用 assetId 将转录映射到时间线并烧录字幕。produce 串起录制/导入、配音、配乐、剪辑与质检。grade-preview 生成调色前后对比帧与统计护栏，供视觉审查迭代。scopes 生成波形+矢量示波器图（默认用最近成片）。beats 分析配乐节拍（卡点剪辑依据）。stock-download 下载网络素材/配乐并导入项目（setAsMusic 直接设为配乐）。export 导出剪映草稿/Premiere FCP7 XML/SRT/.cube LUT 供人工续剪。image-generate 为动效设计项目生成图像候选，参数与采纳约束见 motion_images；生成不自动修改工程。video-generate 为视频工程生成候选，参数与采纳约束见 video_generations。轮询 job_status 并检查输出，失败必须报告。', inputSchema: object({
     projectId: text('项目 ID'), type: text('任务类型'), params: { type: 'object', additionalProperties: true }
   }, ['projectId', 'type']) },
   { name: 'job_status', description: '读取制作任务的进度、错误与真实输出。completed 不代表艺术质量达标；继续检查 contact sheet 与 QA。', inputSchema: object({ jobId: text('任务 ID') }, ['jobId']) },
@@ -89,6 +89,9 @@ export const toolDefinitions = [
   }, ['action', 'projectId']) },
   { name: 'motion_images', description: '读取动效项目的图像生成候选。list 返回已配置服务状态、生成任务和持久化候选；read 通过 candidateId 返回已验证的嵌入图片 src。生成用 job_submit type=image-generate，params={prompt,count:1..4,size:1024x1024|1536x1024|1024x1536,referenceImage?:嵌入的PNG/JPEG/WebP data URL}，需要设置 OpenAI Images 兼容 API 地址、模型和密钥。提供 referenceImage 时发送参考图编辑请求，模型须支持 images/edits；输入不超过3MB，不接受任意文件路径或远端图片URL。参考图按提交时内容快照，公开任务仅含摘要，完成/失败/取消后清理输入。候选不会自动修改工程；采纳替换时只改图片层 src，保留时间、几何属性和关键帧，再通过 motion_composition save 携带当前 revision 保存。', inputSchema: object({
     action: { type: 'string', enum: ['list', 'read'] }, projectId: text('动效设计项目 ID'), candidateId: text('read 时指定候选 ID')
+  }, ['action', 'projectId']) },
+  { name: 'video_generations', description: '读取或采纳视频工程的生成候选。list 返回配置状态和持久化任务；生成用 job_submit type=video-generate，params={prompt,seconds:4|8|12,size:1280x720|720x1280|1792x1024|1024x1792}，需配置 videoApiBase/videoModel/只写videoApiKey，服务须支持 OpenAI Videos 异步接口。生成不会修改素材或时间线。import 必须携带 jobId 与当前工程 revision，验证候选哈希后通过现有素材导入加入同一工程；再通过普通时间线操作编排。取消只停止本地等待/下载，远端任务可能继续运行和计费；job.remote 保留提供方 ID，失败须如实报告。', inputSchema: object({
+    action: { type: 'string', enum: ['list', 'import'] }, projectId: text('视频工程 ID'), jobId: text('import 时完成的候选任务 ID'), revision: number('import 时当前工程修订号，必填')
   }, ['action', 'projectId']) },
   { name: 'library_list', description: '搜索已导入的本地模板、设计体系、技能、基础组件和场景（含 Shotcraft 和可选 Motion Web / Onetake），返回真实 ID、类型、许可和依赖状态。Shotcraft 支持按中文分类、配方、用途和能量搜索，包含推荐标记、本地视频预览和实际时长。再用 library_read 读取条目。', inputSchema: object({
     kind: text('可选类别：template、design-system、skill、atom、scenario 或 motion、website、deck、document、image、prompt'),

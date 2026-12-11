@@ -17,11 +17,11 @@ export class Store {
       if (error.code !== 'ENOENT') throw new Error(`State file cannot be read: ${error.message}`);
       this.state = { version: 1, projects: [], jobs: [], settings: {
         outputRoot: join(this.root, 'outputs'), ttsVoice: '', quality: 'production',
-        pexelsApiKey: '', pixabayApiKey: '', jamendoClientId: '', jianyingDraftRoot: '', imageApiBase: '', imageModel: '', imageApiKey: ''
+        pexelsApiKey: '', pixabayApiKey: '', jamendoClientId: '', jianyingDraftRoot: '', imageApiBase: '', imageModel: '', imageApiKey: '', videoApiBase: '', videoModel: '', videoApiKey: ''
       }};
     }
     this.state.settings = Object.fromEntries(['outputRoot', 'ttsVoice', 'quality',
-      'pexelsApiKey', 'pixabayApiKey', 'jamendoClientId', 'jianyingDraftRoot', 'imageApiBase', 'imageModel', 'imageApiKey']
+      'pexelsApiKey', 'pixabayApiKey', 'jamendoClientId', 'jianyingDraftRoot', 'imageApiBase', 'imageModel', 'imageApiKey', 'videoApiBase', 'videoModel', 'videoApiKey']
       .filter((key) => Object.hasOwn(this.state.settings, key)).map((key) => [key, this.state.settings[key]]));
     this.state.jobs = this.state.jobs.filter((job) => job.type !== 'concat-export');
     for (const project of this.state.projects) {
