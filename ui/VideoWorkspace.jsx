@@ -5,6 +5,7 @@ import Dialog from './Dialog';
 import TimelineEditor from './TimelineEditor';
 import VideoGeneration from './VideoGeneration';
 import VoiceGeneration from './VoiceGeneration';
+import MotionGuide from './MotionGuide';
 
 export default function VideoWorkspace({ notify, source, onSourceUsed, onBusy }) {
   const [state, setState] = useState({ projects: [], jobs: [], gradingPresets: [] });
@@ -134,6 +135,7 @@ export default function VideoWorkspace({ notify, source, onSourceUsed, onBusy })
       <TimelineEditor key={project.id} project={project} presets={state.gradingPresets} busy={Boolean(busy)} onSave={save} onExport={render} exportLabel="导出 MP4" onDirty={setDirty} showPreview showReview onReviewUpdate={updateProject} />
       <VideoGeneration key={`generation:${project.id}`} project={project} busy={busy} dirty={dirty} onImport={importGenerated} notify={notify} />
       <VoiceGeneration key={`voice:${project.id}`} project={project} busy={busy} dirty={dirty} onAdopt={adoptVoice} notify={notify} />
+      <MotionGuide key={`guide:${project.id}`} project={project} busy={busy} dirty={dirty} onProject={updateProject} onCreated={updateProject} onOpen={id => { if (!busy && !dirty) window.location.assign(`/?view=workflow&projectId=${encodeURIComponent(id)}`); }} />
       {jobs.map(job => <div className="video-export" key={job.id} role={job.status === 'failed' ? 'alert' : 'status'}>
         <span>修订 {job.params?.revision ?? job.result?.sourceRevision ?? '—'} · {statusNames[job.status]} · {Math.round((job.progress || 0) * 100)}%{job.error ? ` · ${job.error}` : ''}</span>
         {['queued', 'running'].includes(job.status) && <button className="button secondary" disabled={Boolean(busy)} onClick={() => mutate('cancel', async () => { await api(`/jobs/${job.id}/cancel`, { method: 'POST' }); await refresh(); })}>取消视频导出</button>}

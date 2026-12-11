@@ -464,3 +464,19 @@ no automatic resume, paid retry or local voice fallback exists.
 The broader public-behavior acceptance inventory is
 [openmotion-parity.md](openmotion-parity.md). Its partial/missing rows remain open;
 Kokoro fixture acceptance does not establish complete OpenMotion parity.
+
+## Motion.md guides
+
+The video workspace and production board expose a collapsed Motion.md guide panel.
+Creation uses saved scene plans or saved timeline facts, plus explicit transition,
+sound, replacement, Brand Kit and approved-fact notes. A fixed Markdown design
+revision can be referenced. Stored guide versions remain immutable, deterministic
+and downloadable as Motion.md; subsequent source edits show a stale indicator.
+They describe actual layout and do not execute notes as effects or infer approval.
+
+Explicit reuse creates a separate unbound shot-plan project with fresh IDs, no
+media/output/history/approval inheritance, and keeps the source selected. Opening
+it is a separate deliberate action protected by draft guards. Native sequential
+plans cannot represent gaps, overlapping layers or speed changes: those timeline
+guides remain downloadable, but conversion is rejected instead of flattened.
+Ordinary timeline projects do not gain production/render gates by saving a guide.

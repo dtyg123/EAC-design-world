@@ -253,6 +253,18 @@ export async function startServer({ engine: suppliedEngine, port = Number(proces
           return json(response, 405, { error: '视频候选仅支持 GET / POST' });
         }
         const productionMatch = /^\/api\/projects\/([^/]+)\/production(\/review)?$/.exec(url.pathname);
+        const guideMatch = /^\/api\/projects\/([^/]+)\/production\/guide$/.exec(url.pathname);
+        if (guideMatch) {
+          if (!['GET', 'HEAD'].includes(request.method)) return json(response, 405, { error: '指南读取仅支持 GET / HEAD' });
+          const guideId = url.searchParams.get('guideId') ?? undefined;
+          const result = await engine.handle('production_workflow', { projectId: decodeURIComponent(guideMatch[1]), action: 'get-guide', guideId });
+          if (!url.searchParams.has('download')) return json(response, 200, result);
+          if (!guideId || !result.guide) return json(response, 400, { error: '下载需要固定指南版本 guideId' });
+          response.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'content-disposition': 'attachment; filename="Motion.md"',
+            'content-length': Buffer.byteLength(result.markdown), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+          response.end(request.method === 'HEAD' ? undefined : result.markdown);
+          return;
+        }
         const voiceMatch = /^\/api\/projects\/([^/]+)\/voices$/.exec(url.pathname);
         if (voiceMatch) {
           const projectId = decodeURIComponent(voiceMatch[1]);

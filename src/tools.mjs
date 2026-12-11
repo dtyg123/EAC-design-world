@@ -9,9 +9,13 @@ export const toolDefinitions = [
     width: number('宽度，偶数像素'), height: number('高度，偶数像素'), fps: number('帧率')
   }, ['title']) },
   { name: 'project_get', description: '读取项目、素材、时间线、修订号、制作记录和交付结果。', inputSchema: object({ projectId: text('项目 ID') }, ['projectId']) },
-  { name: 'production_workflow', description: '原生分镜制作流程。get 读取真实阶段、素材缺口、任务失败与审片状态；save-plan 保存画面/旁白/时长与项目素材绑定，允许暂缺素材；assemble 按用户已确认的方案生成可编辑时间线并保留旧剪辑历史。写操作需要当前 revision。确认方案与成片只能由用户在制作流程页面操作，不能把工具完成或技术质检当成人工认可。分镜旁白仅是脚本，需另用 voice 任务生成真实语音。', inputSchema: object({
-    projectId: text('项目 ID'), action: { type: 'string', enum: ['get', 'save-plan', 'assemble'] },
+  { name: 'production_workflow', description: '原生分镜制作流程。get 读取真实阶段、素材缺口、任务失败与审片状态；save-plan 保存画面/旁白/时长与项目素材绑定，允许暂缺素材；assemble 按用户已确认的方案生成可编辑时间线并保留旧剪辑历史。写操作需要当前 revision。确认方案与成片只能由用户在制作流程页面操作，不能把工具完成或技术质检当成人工认可。分镜旁白仅是脚本，需另用 voice 任务生成真实语音。get-guide 读取指定或最新 Motion.md 与不可变版本；save-guide 将已保存 plan/timeline 的事实和用户 notes 保存为新指南（最多32版），designReference 必须固定 Markdown artifact/revision；不自动设置品牌或人工审批。reuse-guide 依据固定指南新建待换素材的分镜工程，新名称 title 与源工程当前 revision 必填；源工程/草稿/输出不改变，不继承素材、审批、成片或任务。时间线指南可记录轨道、间隙、变速，但复用为顺序分镜仅限连续、无叠轨、1倍速画面，不支持时明确拒绝，不压平。', inputSchema: object({
+    projectId: text('项目 ID'), action: { type: 'string', enum: ['get', 'save-plan', 'assemble', 'get-guide', 'save-guide', 'reuse-guide'] },
     revision: { type: 'integer', minimum: 1, description: '写操作所需当前项目修订号' },
+    source: { type: 'string', enum: ['plan', 'timeline'], description: 'save-guide 所需的已保存来源，不读取 UI 草稿' },
+    guideId: text('get-guide 可选、reuse-guide 必填的固定指南 ID'), title: text('reuse-guide 的新工程名称'),
+    notes: object(Object.fromEntries(['transitions', 'soundCues', 'replacements', 'brandKit', 'approvedFacts'].map(key => [key, { type: 'string', maxLength: 4000 }]))),
+    designReference: object({ artifactId: text('Markdown 设计成品 ID'), revision: { type: 'integer', minimum: 1 } }, ['artifactId', 'revision']),
     shots: { type: 'array', minItems: 1, maxItems: 128, items: object({
       id: text('已有分镜 ID；新分镜可省略'), description: { type: 'string', minLength: 1, maxLength: 1000 },
       narration: { type: 'string', maxLength: 2000, description: '旁白脚本，不代表已生成语音' },

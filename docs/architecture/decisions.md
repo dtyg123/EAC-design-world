@@ -419,3 +419,37 @@ demuxing/protocol restrictions before the first untrusted media read. Store stat
 and atomic temporary siblings are never exposed by the file API, even when a
 user selects a broad output directory. Negative controls and retained failures are
 recorded in progress.md; full success does not reclassify historical A28.
+
+## ADR-029 — Motion.md snapshots describe saved work and reuse into independent plans
+
+- Independently implement the public guide behavior inside existing EAC projects.
+  `src/motion-guide.mjs` owns factual snapshots, signatures, safe deterministic
+  Markdown and validation; existing production operations own shot planning and
+  human approval. No upstream implementation, guide content or runtime is reused.
+- The existing video Store keeps up to 32 immutable guide versions per project.
+  Each binds its source revision and plan/timeline signature, explicit user notes
+  and an optional fixed Markdown design revision with content hash. Downloads and
+  the UI read the same snapshot. Later edits mark it stale without changing bytes.
+- A guide for an ordinary timeline never creates `production`; saving descriptive
+  notes does not change clips, assets, approval signatures, last output or render
+  content. Brand/facts/transition cues are explicit notes, never inferred approval
+  or effects already applied. Text/filenames are escaped and local absolute media
+  paths are not published in the guide.
+- Explicit reuse creates a new independent unbound scene plan with fresh IDs and
+  no inherited media, outputs, jobs, approvals or history. Keep the source selected
+  until the user opens the new project. Source and local drafts remain intact.
+- Timeline guides retain actual tracks, gaps, speed and sound facts. Converting a
+  timeline to the existing sequential shot planner requires contiguous nonoverlapping
+  normal-speed visual clips. Reject unsupported conversions while preserving the
+  downloadable guide; do not silently collapse layers or change timing.
+- Reuse existing engine `production_workflow` and native/HTTP/MCP adapters, revision
+  checks, Store saving and safe file policies. The download route accepts a fixed
+  guide ID, not a filesystem path. Build/architecture/media/browser/regression
+  evidence and honest failures are recorded with each implementation batch.
+- Guide/copy commits use the existing Store write tail with private candidates and
+  publish only the affected project after successful atomic replacement. Ordinary
+  save serialization occurs in its queue slot; project/review revision checks and
+  mutations run in the same queue. Callers were inspected: 20 project updates,
+  13 direct saves and one independent review update. Settings/jobs/composer and
+  ordinary creation retain their live objects while a guide writes. Their old
+  failure/close semantics remain B14/B15; this is no claim of a global transaction fix.

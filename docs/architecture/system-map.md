@@ -14,6 +14,7 @@ flowchart TD
   Engine --> Design[Design projects / artifact revisions]
   Engine --> Media[Media execution / external processes]
   Engine --> Catalog[Template and source-library indexes]
+  Engine --> Guide[Motion.md snapshots and independent plan reuse]
   Engine --> Motion[Pure clip-motion contract]
   Engine --> Composition[Pure editable-motion document]
   Engine --> Images[Image provider requests and candidate validation]
@@ -75,6 +76,16 @@ flowchart TD
   decoded before publication. Explicit adoption checks ownership/hash/current revision
   and sets `voicePath` plus an audio asset in one Store update. The local voice path
   stays independent; no remote-cancel, resume or automatic paid retry is promised.
+- Guides: video Store owns bounded immutable Motion.md snapshots; a factual source
+  signature distinguishes current guides from historical plans. User notes never
+  become executed effects or approved product claims. Fixed Markdown design
+  references are embedded by revision; explicit reuse creates an unbound independent
+  scene plan with new IDs and no media/approval/output inheritance. Existing video
+  timelines retain their tracks/gaps/speed and are never silently flattened. Guide
+  commits remain private until the existing Store write queue atomically replaces
+  the file; only the affected project is then published by ID. Ordinary queued saves
+  take their snapshot when executed; project/review writes check revisions in that
+  same queue. Legacy failure/close limits for other direct state writes remain.
 - Review: timeline comments/proposals live in the existing Store under an independent
   review revision. The engine reuses timeline validation; only explicit user acceptance
   changes the video. Source thumbnail/waveform jobs reuse the existing queue/runner.

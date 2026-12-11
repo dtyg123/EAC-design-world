@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Clapperboard, Plus, Trash2 } from 'lucide-react';
 import Dialog from './Dialog.jsx';
+import MotionGuide from './MotionGuide.jsx';
 import { api, downloadUrl, fileUrl, jobNames, resultWarnings, statusNames } from './api.js';
 import './production-board.css';
 
@@ -41,12 +42,12 @@ function checkedBoard(result, project) {
   return result;
 }
 
-export default function ProductionBoard({ project, jobs = [], busy, onProject, onJob, onNavigate, connected = true, quality }) {
+export default function ProductionBoard({ project, jobs = [], busy, onProject, onJob, onNavigate, onCreated, onOpen, connected = true, quality }) {
   if (!project) return <section className="workflow-step production-board" aria-label="制作看板"><p className="muted">先创建或选择项目，再开始分镜制作。</p></section>;
-  return <ProjectBoard key={project.id} project={project} jobs={jobs} busy={busy} onProject={onProject} onJob={onJob} onNavigate={onNavigate} connected={connected} quality={quality} />;
+  return <ProjectBoard key={project.id} project={project} jobs={jobs} busy={busy} onProject={onProject} onJob={onJob} onNavigate={onNavigate} onCreated={onCreated} onOpen={onOpen} connected={connected} quality={quality} />;
 }
 
-function ProjectBoard({ project, jobs = [], busy, onProject, onJob, onNavigate, connected = true, quality }) {
+function ProjectBoard({ project, jobs = [], busy, onProject, onJob, onNavigate, onCreated, onOpen, connected = true, quality }) {
   const [draft, setDraft] = useState(() => copyShots(project));
   const [baseRevision, setBaseRevision] = useState(project.revision);
   const [dirty, setDirty] = useState(false);
@@ -278,6 +279,7 @@ function ProjectBoard({ project, jobs = [], busy, onProject, onJob, onNavigate, 
         {currentProject.production?.deliveryApproval && <p className="production-message">{statusReady && board.deliveryApproved ? '当前成片已确认交付' : '历史成片审片记录'} · {currentProject.production.deliveryApproval.at}<br />{currentProject.production.deliveryApproval.note}</p>}
       </> : <p className="muted">尚无真实成片。生成时间线并提交渲染后，再观看输出与审片图。</p>}
     </div>
+    <MotionGuide project={currentProject} busy={locked} dirty={dirty} connected={connected} onProject={onProject} onCreated={onCreated} onOpen={onOpen} />
     {dialog && <Dialog title={dialog === 'reload' ? '重载已保存分镜' : dialog === 'timeline' ? '从时间线建立分镜草稿' : '替换已保存时间线'} onClose={() => { if (!submitting.current) setDialog(null); }}>
       <div className="production-dialog-body"><p>{dialog === 'reload' ? '将丢弃当前未保存的分镜草稿，并重新读取已保存方案。确认继续？' : dialog === 'timeline'
         ? '将用当前顺序时间线的画面说明、旁白文案、时长、素材和入点替换分镜草稿。当前时间线、字幕、配乐与成片保持不变；不会自动保存或审批。以后重新生成时间线会重置片段音量、轨道和效果，请重新精修。确认继续？'

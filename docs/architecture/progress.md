@@ -1164,6 +1164,112 @@ multiple-reference input, other native providers and multi-account selection rem
 open. No claim of full OpenMotion parity, native Qt acceptance or reauthenticated
 DSH acceptance; no merge/release/server deployment.
 
+## Original Motion.md guide creation, fixed download and independent reuse
+
+F03 is independently implemented through existing `production_workflow` in the
+video workspace and production board. `src/motion-guide.mjs` owns bounded immutable
+snapshots of saved plan/timeline facts, content signatures and deterministic
+Motion.md; no OpenMotion implementation, tests, assets, SDK or runtime was read or
+used. Up to32 guide versions retain fixed bytes; later source edits mark them stale.
+Explicit user fields cover transition/sound/replacement intent, Brand Kit and
+confirmed facts. Optional DESIGN.md embeds the real selected Markdown revision,
+its text and SHA256; current artifact type does not override historical type.
+Scripts are not audio, notes are not executed effects, and no guide creates approval.
+
+Downloads use fixed guide IDs and serve the same UTF8 bytes over existing HTTP
+policy. Native and MCP share engine read/save/reuse contracts. Explicit reuse
+creates a new unbound shot plan with new project/shot IDs and no media, outputs,
+history, tasks or approvals. Creation leaves the source selected; explicit open
+navigates to its editable ProductionBoard. Sequential scene plans reject actual
+gaps/layers/speed and unsupported geometry instead of flattening/clamping them;
+truthful guides remain downloadable. Ordinary timelines acquire no production gate.
+
+First integration failures exposed optional fields sent as `undefined`; corrected
+conditional input construction. Unit tests exposed an overstrict source-duration
+check and incomplete URI escaping. Export now documents actual supported coordinates
+independently from the3600s reuse limit; text is preserved in snapshots and escaped
+for Markdown. Compatibility review also found valid Unicode/long clip IDs rejected
+and whitespace descriptions blocking reuse: deterministic collision-checked aliases
+and explicit “description not provided” labels repair these without source edits.
+
+Read-only review found a real persistence race: failed guide/copy candidates were
+visible before disk commit, allowing a later queued save to persist them. An external
+red experiment reproduced ghosts for both actions (`store-race-red.json`). Guides
+now use private candidates through the existing Store tail and publish only one
+record by ID after atomic replacement. Ordinary save snapshots and project/review
+revision checks execute in that same queue. Calls were inspected; legacy direct
+settings/job/creation failure semantics and general close limits remain B14/B15.
+Queued overlap, physical rename failure, revision conflict, linked review, ordinary
+insertion and close have dedicated executed evidence. This is no global transaction
+claim. The original red fixtures and every failed test log remain retained externally.
+
+Real Chromium UI checks exercise lazy collapsed reads, fixed-reference selection,
+notes/history/reload/requests, dirty guards, original-base conflicts, no duplicate
+submission, page reload restoration, disconnect/failure preservation and late reads/
+writes. Built UI downloads exact Motion.md, guards a real timeline draft, retains
+the original selection after copy, then opens and independently saves the new plan.
+390px/320px panels have no horizontal overflow; no page errors. Fixtures are original
+image/plan data, not upstream content. Full regression/Node22/platform and original
+runtime results below must be read separately from these bounded acceptance checks.
+
+The preceding Kokoro commit df1cf50 CI returned macOS SUCCESS and Windows676/662/1/13.
+The sole Windows failure decoded a24kHz2s WAV through an implicit44100Hz Web Audio
+context, yielding88199frames and1.9999773242630385s. Explicit44100Hz reproduced it
+exactly; explicit24000Hz yielded48000frames/2s. The test now requests source sampling
+and checks exact rate/frames/channels/duration/playback, without tolerance/retry/delay.
+Product audio behavior is unchanged. Local Kokoro14/14 passed; fresh platform status
+must come from this batch's commit rather than an earlier successful CI.
+
+
+The closing guide-only suite passed 78/78 with zero skips and the pre-layout Node22
+focused set passed141/141. The first full run754/739/2/13 exposed a new error-message
+mismatch for legacy geometry, plus historical A28. The geometry path correctly
+refused mutation; its error now preserves the original cause and states that the
+saved guide remains downloadable. The corrected full754/740/1/13 retained only A28.
+Unlike the old exporter test finally, failing PNG tests now preserve their actual
+runtime directory; all existing image/PPTX/media assertions are unchanged. The
+first full's fixture had already been deleted by that old finally; only its log
+remains, so it is not described as a retained fixture.
+
+Actual service identity was checked before an authorized restart from PID1188 to
+PID20204. No active jobs existed. All five video projects, one design project,
+Review r6 and settings are identical to the original JSON baseline; all five new
+guide reads returned HTTP200 and honest empty versions. Live inspection performs
+no writes. The in-app Chromium does not support H.264 and reported its media
+failure honestly; separately configured Edge151 actually decodes/plays the
+existing4s1280×720 video without errors. Neither is authenticated DSH/Qt acceptance.
+The first live helper incorrectly expected save disabled despite an existing
+saved timeline; the retained helper/log/receipt and corrected enabled-source
+check explain this observation error, without changing the product.
+
+Visual inspection found a real desktop issue despite the earlier no-overflow
+checks: the guide auto-placed in the210px sidebar rather than the1380px workspace.
+The exact built-UI width assertion failed before a scoped grid-column rule and
+passed after it. Live Edge confirms1220/1220px at1280px viewport,354/354 at390 and
+284/284 at320; the guide and workspace widths match, without overflow or writes.
+The width change justified a fresh final full/Node22 run; see the final table.
+
+| Final check | Observed result | External evidence |
+| --- | --- | --- |
+| npm ci / Vite build | Passed; package and lock unchanged | npm-ci.log, build-layout-final.log |
+| Architecture | 108 modules, 544 imports, 0 cycles/violations | architecture-layout-final.log |
+| Final npm test, Node26.7.0 | 754 tests;740 pass,1 fail,13 skip,0 cancelled. Only retained A28 PNG capture failed | full-layout-final.log |
+| Fixed Node22.23.5 related suites |144/144,0 fail/skip/cancelled |node22-layout-final.tap|
+| Guide-only behavior suites |78/78,0 fail/skip/cancelled; exact new desktop-width check then7/7 UI |motion-guide-final-corrected.tap,desktop-layout-{red,green}.tap|
+| Built and actual browser | Fixed bytes, pinned design, source/draft protection, independent editable copy; actual original video plays;320/390/desktop full-width guide;0 page errors |layout-final-ui/,live-edge-browser.json|
+| Original data / runtime |5 video,1 design,Review r6/settings unchanged;PID20204,0 active jobs and0 live write requests|live-restart.json,live-in-app-browser.json,live-edge-browser.json|
+
+All failed logs and eleven runtime fixtures are archived outside the checkout with
+verified per-file hashes. The current complete regression is explicitly red on
+A28; neither this table nor focused144/144 declares a full regression pass. Original
+Windows/macOS CI for this commit must be observed separately after push.
+Evidence: `C:/Users/Administrator/.local/share/opencode/files/docs/eac-motion-guide-2026-12-11T15-02-55-802Z`.
+DSH authentication/native Qt and real cloud account entitlement/quality remain separate.
+Template detail/packages, asset-version library, first-frame/multi-reference inputs,
+cloud music/SFX, stable admission, save retry/resume and other provider/account/host
+features remain explicit rows in the38-item public behavior matrix. No full-parity,
+merge, release or server-deployment claim is made by this batch.
+
 ## Retained failures and diagnostic limits
 
 - **A28, unresolved:** first closing Node 22 failed two-slide captureScreenshot without a format label;

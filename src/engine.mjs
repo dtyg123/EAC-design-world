@@ -22,6 +22,7 @@ import { generateImageCandidates, imageGenerationStatus, prepareImageGeneration,
 import { discardVideoGeneration, generateVideoCandidate, prepareVideoGeneration, videoGenerationStatus, validateVideoSettings, verifyGeneratedVideo } from './video-generation.mjs';
 import { modelCatalogConfig, modelCatalogView, refreshModelCatalog } from './generation-models.mjs';
 import { discardVoiceCandidate, generateVoiceCandidate, prepareCloudVoice, cloudVoiceStatus, validateVoiceSettings, verifyVoiceCandidate } from './speech-generation.mjs';
+import { createMotionGuide, motionGuideView, reuseMotionGuide } from './motion-guide.mjs';
 import { prepareShotPlan, planFingerprint, renderFingerprint, readProductionBoard,
   assembleShotPlan, requireProductionTimeline, reviewProduction } from './production.mjs';
 
@@ -935,6 +936,48 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
           const project = store.project(args.projectId);
           const board = p => readProductionBoard(p, store.state.jobs, store.state.settings.quality ?? 'draft');
           if (args.action === 'get') return board(project);
+          if (args.action === 'get-guide') return { project: structuredClone(project), ...motionGuideView(project, args.guideId) };
+          if (['save-guide', 'reuse-guide'].includes(args.action)) {
+            if (!Number.isInteger(args.revision) || args.revision !== project.revision) throw new Error('项目修订已变化，请检查已保存内容后重新生成或复用指南');
+            if (args.action === 'save-guide') {
+              let designReference;
+              if (args.designReference !== undefined && args.designReference !== null) {
+                if (!args.designReference || typeof args.designReference.artifactId !== 'string'
+                  || !Number.isInteger(args.designReference.revision) || args.designReference.revision < 1
+                  || Object.keys(args.designReference).some(key => !['artifactId', 'revision'].includes(key))) throw new Error('设计引用需要 artifactId 与固定修订 revision');
+                const source = await designStore.readContent(args.designReference.artifactId, args.designReference.revision);
+                if (source.kind !== 'markdown' || Buffer.byteLength(source.content) > 32 * 1024) throw new Error('DESIGN.md 引用须为不超过 32 KiB 的 Markdown 修订');
+                designReference = { artifactId: source.id, revision: source.revision, name: source.name,
+                  sha256: createHash('sha256').update(source.content).digest('hex'), content: source.content };
+              }
+              if (closed || store.project(project.id).revision !== args.revision) throw new Error('项目已变化或服务已关闭，请重新读取后保存指南');
+              const guide = createMotionGuide(project, { source: args.source, ...(args.notes === undefined ? {} : { notes: args.notes }), ...(designReference ? { designReference } : {}) });
+              const next = { ...structuredClone(project), revision: project.revision + 1, updatedAt: new Date().toISOString(),
+                motionGuides: [...(project.motionGuides || []), guide] };
+              const updated = await store.commitProject({ sourceId: project.id, expectedRevision: args.revision, project: next,
+                check: () => { if (closed) throw new Error('EAC 服务已关闭'); } });
+              return { project: updated, ...motionGuideView(updated, guide.id) };
+            }
+            if (typeof args.guideId !== 'string' || !args.guideId) throw new Error('请选择要复用的固定指南版本');
+            const { guide } = motionGuideView(project, args.guideId);
+            const specification = reuseMotionGuide(guide);
+            let created;
+            try {
+              created = await projectInput({ title: args.title, brief: specification.brief,
+                width: specification.width, height: specification.height, fps: specification.fps });
+            } catch (error) {
+              throw new Error(`无法按指南创建分镜工程：${error.message}。画幅或帧率及工程名称需符合当前限制，指南仍可下载。`, { cause: error });
+            }
+            if (['width', 'height', 'fps'].some(key => created[key] !== specification[key])) throw new Error('指南画幅或帧率超出当前分镜工程范围，仍可下载指南按原规格重建');
+            created.production = { shots: prepareShotPlan(created, specification.shots) };
+            created.motionGuideOrigin = { projectId: project.id, guideId: guide.id, guideVersion: guide.version,
+              sourceRevision: guide.sourceRevision, guideNotes: specification.guideNotes,
+              ...(specification.designReference ? { designReference: specification.designReference } : {}) };
+            if (closed || store.project(project.id).revision !== args.revision) throw new Error('源项目已变化或服务已关闭，请重新读取后复用');
+            const independent = await store.commitProject({ sourceId: project.id, expectedRevision: args.revision, project: created, insert: true,
+              check: () => { if (closed) throw new Error('EAC 服务已关闭'); } });
+            return { project: independent, sourceProjectId: project.id, guideId: guide.id };
+          }
           if (!['save-plan', 'assemble'].includes(args.action)) throw new Error('未知制作流程操作');
           if (!Number.isInteger(args.revision)) throw new Error('制作流程写入需要当前项目修订号 revision');
           if (args.action === 'save-plan') {

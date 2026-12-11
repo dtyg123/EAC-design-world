@@ -607,7 +607,11 @@ function App() {
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [connectionError, setConnectionError] = useState('');
-  const [selectedId, setSelectedId] = useState(() => { try { return localStorage.getItem('eac:project') || ''; } catch { return ''; } });
+  const [selectedId, setSelectedId] = useState(() => {
+    const requested = pickerQuery.get('projectId');
+    if (requested && pickerIdPattern.test(requested)) return requested;
+    try { return localStorage.getItem('eac:project') || ''; } catch { return ''; }
+  });
   const [templateId, setTemplateId] = useState(() => picker ? pickerInitialTemplateId : '01-flat-vector');
   const [designSystemId, setDesignSystemId] = useState('');
   const [pickerModeState, setPickerModeState] = useState(pickerMode);
@@ -738,6 +742,7 @@ function App() {
     if (planned?.id) updateProject(planned);
   };
   const updateProject = updated => setData(current => ({ ...current, projects: current.projects.map(item => item.id === updated.id && item.revision <= updated.revision ? updated : item) }));
+  const addGuideProject = created => setData(current => ({ ...current, projects: [created, ...current.projects.filter(item => item.id !== created.id)] }));
   const cancelJob = id => mutate(`cancel-${id}`, () => api(`/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }), '已请求取消任务');
   const importAsset = path => mutate('asset', () => api(`/projects/${encodeURIComponent(project.id)}/assets`, { method: 'POST', body: { path } }), '素材已导入');
   const importShots = items => mutate('shotlist', async () => {
@@ -792,7 +797,7 @@ function App() {
       {view === 'audio' && <AudioTemplates onChanged={refresh} notify={notify} />}
       {view === 'design' && <DesignWorkspace sessionId={appSessionId} initialView="library" embedded={window.parent !== window} library={library} />}
       {view === 'workflow' && <><ProductionBoard key={`production-${project?.id || 'none'}`} project={project} jobs={projectJobs}
-        busy={busy} connected={connected} quality={data.settings.quality} onProject={updateProject} onJob={runJob}
+        busy={busy} connected={connected} quality={data.settings.quality} onProject={updateProject} onJob={runJob} onCreated={addGuideProject} onOpen={setSelectedId}
         onNavigate={target => { if (target === 'assets') changeView('assets'); else { setStudioTab(target); changeView('studio'); } }} />
         <WorkflowView key={`workflow-${project?.id || 'none'}`} project={project} template={templateId ? selectedTemplate : null} busy={busy} onJob={runJob} onPlan={planProject} jobs={projectJobs} capabilities={data.capabilities} connected={connected} settings={data.settings} exportFocus={exportFocus} /></>}
       {view === 'jobs' && <><div className="jobs-toolbar"><div className="filter-tabs">{[['all', '全部任务'], ['active', '进行中'], ['completed', '已完成'], ['failed', '失败']].map(([id, label]) => <button key={id} className={jobFilter === id ? 'selected' : ''} onClick={() => setJobFilter(id)}>{label}{id === 'active' && <span className="count">{activeJobs.length}</span>}</button>)}</div><IconButton icon={RefreshCw} label="刷新任务" onClick={refresh} /></div><JobList jobs={data.jobs.filter(job => jobFilter === 'all' || (jobFilter === 'active' ? isActive(job) : job.status === jobFilter))} onCancel={cancelJob} busy={busy} projects={data.projects} /></>}

@@ -12,6 +12,7 @@ test('real HTML deck exports PDF, PNG and a two-slide PowerPoint with explicit i
   const directory = await mkdtemp(join(tmpdir(), 'eac-design-export-'));
   const engine = await createEngine({ dataDir: directory });
   const app = await startServer({ engine, port: 0 });
+  let passed = false;
   try {
     const project = await engine.handle('design_project_create', { title: 'Two slides', kind: 'deck' });
     const artifact = await engine.handle('design_artifact_save', { projectId: project.id, name: '演示稿.html', content: '<!doctype html><style>body{margin:0}.slide{width:1280px;height:720px;background:#227b70;color:white;font:64px system-ui}</style><section class="slide">One</section><section class="slide" style="background:#222">Two</section>' });
@@ -39,7 +40,14 @@ test('real HTML deck exports PDF, PNG and a two-slide PowerPoint with explicit i
       }
     }
     assert.equal((await engine.designStore.readContent(artifact.id)).revision, 1);
-  } finally { await app.close(); await engine.close(); await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+    passed = true;
+  } finally {
+    try { await app.close(); await engine.close(); }
+    finally {
+      if (passed) await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      else console.error(`Retained design export failure: ${directory}`);
+    }
+  }
 });
 
 test('historical revision exports use their own type after extensionless saves change kind', { timeout: 90000 }, async () => {

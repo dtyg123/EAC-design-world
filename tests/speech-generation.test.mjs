@@ -238,11 +238,11 @@ test('Kokoro Chromium selects language/voice/speed, decodes audio, guards dirty 
   const audio = section.getByLabel('云端配音试听', { exact: true }); await audio.waitFor();
   await page.waitForFunction(() => { const audio = document.querySelector('audio[aria-label="云端配音试听"]'); return audio?.readyState >= 2 && audio.duration === 2 && !audio.error; });
   const decoded = await audio.evaluate(async element => {
-    const context = new AudioContext();
-    try { const buffer = await context.decodeAudioData(await (await fetch(element.currentSrc)).arrayBuffer()); await element.play(); return { channels: buffer.numberOfChannels, duration: buffer.duration, playing: !element.paused }; }
+    const context = new AudioContext({ sampleRate: 24000 });
+    try { const buffer = await context.decodeAudioData(await (await fetch(element.currentSrc)).arrayBuffer()); await element.play(); return { channels: buffer.numberOfChannels, duration: buffer.duration, sampleRate: buffer.sampleRate, frames: buffer.length, playing: !element.paused }; }
     finally { element.pause(); await context.close(); }
   });
-  assert.deepEqual(decoded, { channels: 1, duration: 2, playing: true });
+  assert.deepEqual(decoded, { channels: 1, duration: 2, sampleRate: 24000, frames: 48000, playing: true });
   const before = await f.engine.handle('project_get', { projectId: f.project.id }); assert.deepEqual(before, f.project);
   await page.getByLabel('项目级调色 look', { exact: true }).selectOption({ index: 1 });
   await section.getByText('请先保存编排，再采纳配音；当前草稿已保留。', { exact: true }).waitFor();
