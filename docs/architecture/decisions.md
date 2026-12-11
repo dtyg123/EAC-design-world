@@ -389,3 +389,33 @@ transcripts remain in Git at `830003b`; this file keeps decisions and their limi
 - Reject a schema-guessing universal gateway, implicit paid failover/adoption,
   arbitrary output hosts or fabricated media properties. Cloud credits/quality and
   other providers remain unverified. Executed evidence is recorded in progress.md.
+## ADR-028 — Kokoro cloud narration uses existing voice jobs
+
+- Independently implement official endpoint schemas and queue documentation only.
+  No upstream implementation, SDK, runtime, asset or test is read or imported.
+- Use `voice` with explicit provider `fal`; omitted/local preserves SAPI/say/Mambo.
+  Keep local voice defaults separate and add a dedicated write-only `ttsApiKey`.
+  Require explicit language/voice, expose nine checked language profiles and 54
+  exact voices, and send prompt/voice/speed/safety with no guessed language field.
+- Extract the existing fal queue protocol into `runFalQueue`; image/video retain
+  their request schemas. Use full endpoint submit and validated owner/app reads,
+  persist IDs, never repeat a paid POST or claim local cancel stops remote billing.
+- Bound local resources to 5000 characters, 64 MiB, ten minutes of output/wait.
+  These are EAC policies, not undocumented provider limits. Read sample rate,
+  channels and duration from actual PCM WAV; stage, probe and fully decode before
+  atomic publish. CDN requests carry no key and follow no redirects. Private
+  stages, failed/cancelled outputs and unrelated paths are never file-authorized.
+- Generate candidates without changing the project. Explicit adoption verifies
+  ownership, completed status, current revision and SHA256, then sets narration
+  and adds an audio asset in one existing Store mutation. Keep clips and earlier
+  files; UI guards unsaved timeline drafts and requires a deliberate replace.
+- Reject a second queue/gateway, inferred language, arbitrary model/URL settings,
+  environment/other-service credential fallback and silent local synthesis.
+  Real cloud permission, credits and voice quality require a configured key;
+  local deterministic audio proves only protocol, decode and adoption.
+
+Kokoro acceptance preflights FFmpeg/FFprobe before a paid submit and forces WAV
+demuxing/protocol restrictions before the first untrusted media read. Store state
+and atomic temporary siblings are never exposed by the file API, even when a
+user selects a broad output directory. Negative controls and retained failures are
+recorded in progress.md; full success does not reclassify historical A28.

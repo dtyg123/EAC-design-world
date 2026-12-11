@@ -9,6 +9,7 @@ Windows: Node 26.7.0, npm 11.19.0, Python 3.12; FFmpeg/FFprobe
 
 ## Deliverable index
 
+- [OpenMotion public behavior coverage](openmotion-parity.md): explicit current/partial/missing acceptance; no full-parity claim.
 - [Canonical implementations](canonical-implementations.md): what callers reuse.
 - [System map](system-map.md): ownership and dependency rules; [audit inventory](audit-inventory.md): B01–B22.
 - [Decisions](decisions.md): ADR-001–027 and rejected alternatives; [backlog](backlog.md): A01–A41 status/next steps.
@@ -1073,6 +1074,95 @@ credits and quality require a configured account. Only FLUX Schnell and Wan 2.5
 profiles are implemented; remote cancellation/recovery, private CDN ACL, all-model
 schemas, Atlas/WaveSpeed, multiple accounts, music/TTS, video first-frame and
 multiple-reference inputs remain open. No merge, release or server deployment.
+
+## 2026-12-11 — Kokoro cloud narration with explicit adoption
+
+Independently implemented official fal Kokoro endpoints as explicit `provider=fal`
+branches of the existing `voice` queue. Nine downloaded official schemas match all
+54 voice IDs, endpoint paths, speed bounds/default and safety default exactly. No
+OpenMotion implementation, SDK, asset, dependency, test or runtime was accessed or
+imported. Pinned public feature docs and official contracts are the only references.
+
+Separate write-only `ttsApiKey` follows existing credential omit/replace/clear
+behavior. The shared fal queue protocol was extracted without changing image/video
+request schemas. Generation produces measured PCM WAV candidates, not project
+changes; preview/decode and explicit same-project/current-revision/hash adoption
+sets narration plus an audio asset while preserving clips and earlier files. Local
+SAPI/say/Mambo selection remains independent. EAC local limits are 5000 characters,
+64 MiB, ten-minute output/wait, 1–2 channels and8–192kHz; official schemas do not
+specify a fixed sample rate or prompt maximum. ADR-028 / A42 describe ownership.
+
+| Check | Observed result | Evidence |
+| --- | --- | --- |
+| npm ci / final build | Passed; no package/lock changes | npm-ci.log, build-final.log |
+| Architecture |106 modules,537 imports,0 cycles/violations|architecture-final.log|
+| Final npm test Node26.7.0 |676 tests,663 passed,0 failed,13 skipped,0 cancelled|full-post-plugin-map.log|
+| Fixed Node22.23.5 focused |110/110,0 failed,0 skipped,0 cancelled|node22-post-plugin-map.tap|
+| Combined Kokoro/fal |24/24,0 skips; real decode and Chromium|speech-fal-reviewed.tap|
+| Official contract audit |9 schemas/54 voices, exact enums and bounds|official-profile-comparison-fixed.log|
+
+Initial full run was676/661/2/13 (zero cancelled). The existing every-tool proxy
+test did not supply the new voice list action/expected URL; the test was migrated
+and its focused checks passed. The other failure was retained A28 PNG capture.
+The final full command followed that concrete test-contract correction, rather
+than an unchanged rerun to clear a red result; PNG was unchanged. A28 also failed
+on the first independent static two-slide diagnostic capture with nonzero
+1280×1440 content and no page error (trace retained). Fresh-browser CDP controls
+showed full beyond-viewport failure versus viewport success; fromSurface=false
+truncated the output to720px, so it was rejected. Expanding CDP device metrics
+helped direct capture but not Playwright fullPage; it is not a production fix.
+Final success does not resolve A28 or prove the Edge151/Playwright156 mismatch
+is its historical cause. No exporter/browser flag/viewport/assertion was changed.
+
+The38-row public behavior inventory in openmotion-parity.md distinguishes actual
+coverage from missing/template/provider/account behaviors. It is not full parity.
+
+
+First speech run had6/8 passed,2 failed. The malicious body-stream control exposed
+a real diagnostics leak: raw stream errors reached job.error. The fix maps those
+errors to a bounded local diagnostic; the original negative assertion still checks
+that private text is absent. The other failure was a newly written browser test
+using the motion route as a video-workspace entry, corrected to panel=video.
+The next7/8 and later9/11 runs retain actual missing-Chromium failures; no browser
+assertion was skipped. First standard Chromium install stopped at240s; a second at720s after a
+network ECONNRESET. Failed official range-download attempts are retained. The
+installed Edge executable was found under EdgeCore151.0.4129.101 and successfully
+launched through explicit EAC_BROWSER; no system profile, credentials or product
+browser resolver was changed. All Kokoro/fal focused browser assertions then passed; the full-suite A28
+PNG export failure below remains distinct. The exact official-schema audit initially found two en-US
+voices in reverse order; implementation now matches the official array.
+
+Read-only review found and verified five repairs: force WAV before the first
+untrusted read; preflight both media tools before a paid POST; exclude cloud
+candidates from legacy local-voice busy/error selection; expose cloud capability;
+and deny Store/atomic temporary files even under a broad output root. The last
+was a preexisting key exposure, reproduced as HTTP200 rather than403 before repair
+(private-store-red.tap). Security controls then passed3/3, backend12/12 and combined
+Kokoro/fal browser/media checks24/24. Final static review found no new blocker,
+but performed no tests. Real disguised HLS/concat resources caused zero nested
+HTTP reads. Empty-PATH control made zero provider requests.
+
+Actual original runtime was absent at the start (the prior receipt PID15112 was
+not alive). The standard identity-checked launcher started PID1188 at the same
+data directory without manually deleting a writer lock. Five video projects, one
+design project, Review revision6 and the original settings remain equal as JSON
+values. The actual built bundle matches HTTP output. Live Chromium verified a blank
+write-only TTS key draft, Chinese voice selection, disabled no-key submit and390px
+layout with zero write requests/page errors. Live receipts and screenshots are in
+this evidence directory. No reauthenticated DSH or native Qt acceptance occurred.
+
+Prior5ef7a70 Windows/macOS CI both completed SUCCESS (prior-fal-ci-result.json).
+The d8075bc historical failures and original diagnostic limits remain recorded;
+new platform acceptance must use this commit check, not a previous success.
+
+Evidence: `C:/Users/Administrator/.local/share/opencode/files/docs/eac-kokoro-2026-12-11T13-52-38-756Z`. Failed fixtures and first logs remain.
+Reference docs/helpers are external and removed only after hashes/receipts save.
+Cloud inference was not invoked without a configured key: deterministic PCM tone
+fixtures prove transport, measured decode and UI/adoption, not Kokoro voice quality,
+authorization or credits. Remote cancel/resume, cloud music, video first-frame and
+multiple-reference input, other native providers and multi-account selection remain
+open. No claim of full OpenMotion parity, native Qt acceptance or reauthenticated
+DSH acceptance; no merge/release/server deployment.
 
 ## Retained failures and diagnostic limits
 

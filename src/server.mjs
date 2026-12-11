@@ -253,6 +253,13 @@ export async function startServer({ engine: suppliedEngine, port = Number(proces
           return json(response, 405, { error: '视频候选仅支持 GET / POST' });
         }
         const productionMatch = /^\/api\/projects\/([^/]+)\/production(\/review)?$/.exec(url.pathname);
+        const voiceMatch = /^\/api\/projects\/([^/]+)\/voices$/.exec(url.pathname);
+        if (voiceMatch) {
+          const projectId = decodeURIComponent(voiceMatch[1]);
+          if (request.method === 'GET') return json(response, 200, await engine.handle('voice_generations', { projectId, action: 'list' }));
+          if (request.method === 'POST') return json(response, 200, await engine.handle('voice_generations', { ...await body(request), projectId, action: 'adopt' }));
+          return json(response, 405, { error: '配音候选仅支持 GET / POST' });
+        }
         if (productionMatch) {
           const projectId = decodeURIComponent(productionMatch[1]);
           if (request.method === 'GET' && !productionMatch[2]) return json(response, 200,

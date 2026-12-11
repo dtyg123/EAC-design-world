@@ -4,6 +4,7 @@ import { api, downloadUrl, fileUrl, statusNames } from './api';
 import Dialog from './Dialog';
 import TimelineEditor from './TimelineEditor';
 import VideoGeneration from './VideoGeneration';
+import VoiceGeneration from './VoiceGeneration';
 
 export default function VideoWorkspace({ notify, source, onSourceUsed, onBusy }) {
   const [state, setState] = useState({ projects: [], jobs: [], gradingPresets: [] });
@@ -106,6 +107,13 @@ export default function VideoWorkspace({ notify, source, onSourceUsed, onBusy })
     });
   };
   const outputs = state.jobs.filter(job => job.status === 'completed' && ['render', 'render-motion', 'render-template'].includes(job.type) && job.result?.path);
+  const adoptVoice = job => {
+    if (!project || dirty) return;
+    mutate('voice', async () => {
+      const updated = await api(`/projects/${encodeURIComponent(project.id)}/voices`, { method: 'POST', body: { jobId: job.id, revision: project.revision } });
+      updateProject(updated); notify('配音已设为项目旁白，原旁白素材仍保留');
+    });
+  };
   return <section className="video-workspace" aria-label="视频剪辑工作区" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); importFiles(Array.from(event.dataTransfer.files)); }}>
     <div className="section-toolbar"><div className="section-title"><Film size={17} /><h2>视频剪辑</h2></div><div className="button-row">
       <label>剪辑项目<select aria-label="选择剪辑项目" value={project?.id || ''} disabled={Boolean(busy)} onChange={event => { setDirty(false); setProjectId(event.target.value); }}><option value="">选择已有时间线</option>{state.projects.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
@@ -125,6 +133,7 @@ export default function VideoWorkspace({ notify, source, onSourceUsed, onBusy })
       </div>
       <TimelineEditor key={project.id} project={project} presets={state.gradingPresets} busy={Boolean(busy)} onSave={save} onExport={render} exportLabel="导出 MP4" onDirty={setDirty} showPreview showReview onReviewUpdate={updateProject} />
       <VideoGeneration key={`generation:${project.id}`} project={project} busy={busy} dirty={dirty} onImport={importGenerated} notify={notify} />
+      <VoiceGeneration key={`voice:${project.id}`} project={project} busy={busy} dirty={dirty} onAdopt={adoptVoice} notify={notify} />
       {jobs.map(job => <div className="video-export" key={job.id} role={job.status === 'failed' ? 'alert' : 'status'}>
         <span>修订 {job.params?.revision ?? job.result?.sourceRevision ?? '—'} · {statusNames[job.status]} · {Math.round((job.progress || 0) * 100)}%{job.error ? ` · ${job.error}` : ''}</span>
         {['queued', 'running'].includes(job.status) && <button className="button secondary" disabled={Boolean(busy)} onClick={() => mutate('cancel', async () => { await api(`/jobs/${job.id}/cancel`, { method: 'POST' }); await refresh(); })}>取消视频导出</button>}

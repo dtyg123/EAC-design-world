@@ -431,3 +431,36 @@ recorded in [progress](progress.md); native Qt and other hosts need separate evi
 Checks and actual outcomes are recorded in [progress](progress.md). Screenshots,
 rendered evidence and raw successful/failed logs are local ignored artifacts,
 not distributable example assets.
+
+### Kokoro cloud narration
+
+In the motion workbench, open Video Editing and choose a video project. Configure
+its independent write-only cloud-narration fal key in Settings, then select a
+language, exact voice and speed (0.1–5). Nine language endpoints and 54 voices
+follow official schemas. The UI initial choices are EAC choices, not inferred
+provider defaults. Text is sent as `prompt`; no language/format/sample-rate field
+is invented. The local voice settings remain for local jobs.
+
+Submit `job_submit` with type `voice` and params `{provider:"fal", text, language,
+voice, speed}`. Omitted provider or `local` keeps the previous local contract.
+`voice_generations` action `list` returns profiles and project-owned candidates.
+HTTP GET `/api/projects/:id/voices` and native/MCP delegate to this operation.
+Generation never changes narration, clips or assets. Listen to the WAV first;
+POST `/api/projects/:id/voices` or action `adopt` needs `jobId` and current
+`revision`, verifies ownership/completion/hash and sets project narration while
+adding the audio asset. Save dirty timeline drafts before adoption. It replaces
+current narration but retains previous files and clips.
+
+EAC bounds text to 5000 characters, streamed bytes to 64 MiB, output to ten minutes
+and total local wait to ten minutes. Official schemas do not specify a text
+maximum or fixed sample rate. Only actual decoded PCM WAV with 1–2 channels and
+8–192 kHz passes; store measured duration/rate/channels and SHA256. Unknown voices,
+languages and changed queued credentials fail before paid submit. Authenticated
+queue calls, credential-free restricted CDN downloads, no redirect, original
+remote ID persistence and cancellation/close/restart cleanup reuse existing
+authorities. Local cancellation cannot promise remote cancellation or stop billing;
+no automatic resume, paid retry or local voice fallback exists.
+
+The broader public-behavior acceptance inventory is
+[openmotion-parity.md](openmotion-parity.md). Its partial/missing rows remain open;
+Kokoro fixture acceptance does not establish complete OpenMotion parity.

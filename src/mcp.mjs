@@ -61,6 +61,11 @@ export function mcpRoute(name, args = {}) {
       if (args.action === 'refresh') return ['POST', '/api/generation/models', args];
       throw new Error('action 必须为 list 或 refresh');
     },
+    voice_generations: () => {
+      if (args.action === 'list') return ['GET', `${project}/voices`];
+      if (args.action === 'adopt') return ['POST', `${project}/voices`, args];
+      throw new Error('action 必须为 list 或 adopt');
+    },
     video_generations: () => {
       const generations = `${project}/generations`;
       if (args.action === 'list') return ['GET', generations];

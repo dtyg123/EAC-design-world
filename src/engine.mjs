@@ -4,7 +4,7 @@ import lockfile from '../vendor/eac-runtime/proper-lockfile.cjs';
 import { browserLaunchOptions } from './browser.mjs';
 import { mkdir, mkdtemp, open, readFile, writeFile, readdir, realpath, stat, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { resolve, join, extname, basename, relative, isAbsolute } from 'node:path';
+import { resolve, join, extname, basename, dirname, relative, isAbsolute } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { Store } from './store.mjs';
@@ -21,6 +21,7 @@ import { motionFromHtml, motionToHtml } from './motion-composition.mjs';
 import { generateImageCandidates, imageGenerationStatus, prepareImageGeneration, readImageCandidate, storeImageReference, validateImageSettings } from './image-generation.mjs';
 import { discardVideoGeneration, generateVideoCandidate, prepareVideoGeneration, videoGenerationStatus, validateVideoSettings, verifyGeneratedVideo } from './video-generation.mjs';
 import { modelCatalogConfig, modelCatalogView, refreshModelCatalog } from './generation-models.mjs';
+import { discardVoiceCandidate, generateVoiceCandidate, prepareCloudVoice, cloudVoiceStatus, validateVoiceSettings, verifyVoiceCandidate } from './speech-generation.mjs';
 import { prepareShotPlan, planFingerprint, renderFingerprint, readProductionBoard,
   assembleShotPlan, requireProductionTimeline, reviewProduction } from './production.mjs';
 
@@ -55,7 +56,8 @@ const SECRET_SETTINGS = Object.freeze({
   pixabayApiKey: 'pixabayApiKeyConfigured',
   jamendoClientId: 'jamendoClientIdConfigured',
   imageApiKey: 'imageApiKeyConfigured',
-  videoApiKey: 'videoApiKeyConfigured'
+  videoApiKey: 'videoApiKeyConfigured',
+  ttsApiKey: 'ttsApiKeyConfigured'
 });
 const configured = (value) => typeof value === 'string' ? value.trim().length > 0 : Boolean(value);
 function withoutSecrets(settings) {
@@ -183,6 +185,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
   try {
     await store.init();
     for (const job of store.state.jobs) if (job.type === 'video-generate' && ['failed', 'cancelled'].includes(job.status)) await discardVideoGeneration(job);
+    for (const job of store.state.jobs) if (job.type === 'voice' && job.params?.provider === 'fal' && ['failed', 'cancelled'].includes(job.status)) await discardVoiceCandidate(job);
     // Store.init has marked interrupted jobs failed; no input from the old process is live.
     const imageInputs = join(store.root, 'image-inputs');
     const inputs = await readdir(imageInputs, { withFileTypes: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
@@ -224,6 +227,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
       { id: 'browser', name: '真实网页录制', available: Boolean(browserPath), detail: browserPath || browserError },
       { id: 'desktop', name: '桌面录制', available: ['win32', 'darwin'].includes(process.platform) && capabilityCache.get('ffmpeg'), detail: process.platform === 'darwin' ? 'macOS avfoundation（需屏幕录制权限），按任务时长录制' : 'Windows gdigrab，按任务时长录制' },
       await localVoiceCapability(store.state.settings.ttsVoice),
+      { id: 'cloud-voice', name: 'Kokoro 云端配音', ...await cloudVoiceStatus(store.state.settings) },
       { id: 'music', name: '原创器乐', available: true, detail: '共享节拍网格的本地合成器' },
       { id: 'captions', name: '时间线字幕', available: capabilityCache.get('ffmpeg'), detail: '时间戳映射、中文 ASS 字幕与成片烧录' },
       { id: 'transcription', name: '语音转录', available: transcript.available, detail: transcript.detail },
@@ -376,6 +380,16 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
   }
   async function runJob(job, signal) {
     const params = job.params || {};
+    if (job.type === 'voice' && params.provider === 'fal') {
+      const settings = { ...store.state.settings };
+      job.voiceOutputDir = await jobOutput(job, 'voice-generation');
+      await store.save();
+      return generateVoiceCandidate({ params, settings, outputDir: job.voiceOutputDir, signal, falOptions: falGenerationOptions,
+        onRemote: async remote => {
+          job.remote = remote;
+          await updateProgress(job, Math.min(0.95, remote.progress / 100), `云端配音：${remote.status}`);
+        } });
+    }
     if (job.type === 'video-generate') {
       const settings = { ...store.state.settings };
       job.videoOutputDir = await jobOutput(job, 'video-generation');
@@ -661,6 +675,10 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
             try { await discardVideoGeneration(job); }
             catch (cleanup) { job.error += `；视频文件清理失败：${cleanup.message}`; }
           }
+          if (job.type === 'voice' && job.params.provider === 'fal') {
+            try { await discardVoiceCandidate(job); }
+            catch (cleanup) { job.error += `；配音文件清理失败：${cleanup.message}`; }
+          }
         } finally {
           job.finishedAt = new Date().toISOString();
           controllers.delete(job.id);
@@ -826,7 +844,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
     },
     async settingsUpdate(input) {
       if (closed) throw new Error('EAC 服务已关闭');
-      const allowed = ['outputRoot', 'ttsVoice', 'quality', 'pexelsApiKey', 'pixabayApiKey', 'jamendoClientId', 'jianyingDraftRoot', 'imageApiBase', 'imageModel', 'imageApiKey', 'videoApiBase', 'videoModel', 'videoApiKey'];
+      const allowed = ['outputRoot', 'ttsVoice', 'quality', 'pexelsApiKey', 'pixabayApiKey', 'jamendoClientId', 'jianyingDraftRoot', 'imageApiBase', 'imageModel', 'imageApiKey', 'videoApiBase', 'videoModel', 'videoApiKey', 'ttsApiKey'];
       // Validate every provided value before touching the store so a rejected field can
       // never leave a partial settings mutation behind.
       const next = {};
@@ -839,6 +857,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
       }
       validateImageSettings({ ...store.state.settings, ...next });
       validateVideoSettings({ ...store.state.settings, ...next });
+      validateVoiceSettings({ ...store.state.settings, ...next });
       for (const kind of ['image', 'video']) {
         const before = modelCatalogConfig(store.state.settings, kind);
         const after = modelCatalogConfig({ ...store.state.settings, ...next }, kind);
@@ -854,11 +873,14 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
     async canServeFile(file) {
       try {
         const target = await realpath(resolve(file));
+        const stateFile = await realpath(store.file);
+        if (target === stateFile || (dirname(target) === dirname(stateFile) && /^state\.json\..+\.tmp$/.test(basename(target)))) return false;
         const imageInputs = await realpath(join(store.root, 'image-inputs')).catch(() => join(store.root, 'image-inputs'));
         if (childOf(imageInputs, target)) return false;
         for (const job of store.state.jobs) {
-          if (job.type !== 'video-generate' || typeof job.videoOutputDir !== 'string') continue;
-          const generated = await realpath(job.videoOutputDir).catch(() => resolve(job.videoOutputDir));
+          const directory = job.type === 'video-generate' ? job.videoOutputDir : job.type === 'voice' && job.params?.provider === 'fal' ? job.voiceOutputDir : null;
+          if (typeof directory !== 'string') continue;
+          const generated = await realpath(directory).catch(() => resolve(directory));
           if (childOf(generated, target)) return job.status === 'completed' && job.result?.path === target
             && store.state.projects.some(project => project.id === job.projectId);
         }
@@ -979,6 +1001,25 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
           if (project.assets.some(asset => asset.path === job.result.path)) return structuredClone(project);
           return importAsset(project.id, job.result.path, undefined, args.revision);
         }
+        case 'voice_generations': {
+          const project = store.project(args.projectId);
+          const jobs = store.state.jobs.filter(job => job.projectId === project.id && job.type === 'voice' && job.params?.provider === 'fal');
+          if (args.action === 'list') return { provider: await cloudVoiceStatus(store.state.settings), jobs: structuredClone(jobs) };
+          if (args.action !== 'adopt') throw new Error('action 必须为 list 或 adopt');
+          if (!Number.isInteger(args.revision) || project.revision !== args.revision) throw new Error('项目修订已变化，请保存编排并刷新后采纳配音');
+          const job = jobs.find(item => item.id === args.jobId && item.status === 'completed' && item.result?.path);
+          if (!job) throw new Error('配音候选不存在、未完成或不属于此项目');
+          await verifyVoiceCandidate(job.result);
+          if (closed) throw new Error('EAC 服务已关闭');
+          if (store.project(project.id).revision !== args.revision) throw new Error('项目修订已变化，请保存编排并刷新后采纳配音');
+          if (project.voicePath === job.result.path && project.assets.some(asset => asset.path === job.result.path)) return structuredClone(project);
+          return store.updateProject(project.id, p => {
+            p.voicePath = job.result.path;
+            p.voiceInfo = job.result.voice;
+            if (!p.assets.some(asset => asset.path === job.result.path)) p.assets.push({ id: randomUUID(), path: job.result.path,
+              name: basename(job.result.path), kind: 'audio', duration: job.result.duration, importedAt: new Date().toISOString() });
+          }, args.revision);
+        }
         case 'timeline_plan': return plan(args.projectId, args);
         case 'color_workflow': {
           const project = store.project(args.projectId);
@@ -1072,6 +1113,10 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
             args = { ...args, params: prepareImageGeneration(args.params, store.state.settings) };
           }
           if (args.type === 'video-generate') args = { ...args, params: prepareVideoGeneration(args.params, store.state.settings) };
+          if (args.type === 'voice') {
+            if (args.params?.provider !== undefined && !['local', 'fal'].includes(args.params.provider)) throw new Error('配音服务须为 local 或 fal');
+            if (args.params?.provider === 'fal') args = { ...args, params: prepareCloudVoice(args.params, store.state.settings) };
+          }
           if (args.type === 'timeline-media') {
             const asset = project.assets.find(item => item.id === args.params?.assetId);
             if (!asset) throw new Error('请选择项目内素材');

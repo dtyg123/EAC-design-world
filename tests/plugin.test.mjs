@@ -315,7 +315,7 @@ test('remote proxy maps every engine operation and preserves HTTP failures', asy
     return { ok: !failure, status: failure ? 409 : 200,
       json: async () => failure ? { error: 'revision conflict' } : { ok: true } };
   });
-  for (const tool of toolDefinitions) await engine.handle(tool.name, { projectId: 'p', jobId: 'j', ...(tool.name === 'motion_composition' ? { action: 'save' } : tool.name === 'generation_models' ? { action: 'list', kind: 'image' } : ['motion_images', 'video_generations'].includes(tool.name) ? { action: 'list' } : {}) });
+  for (const tool of toolDefinitions) await engine.handle(tool.name, { projectId: 'p', jobId: 'j', ...(tool.name === 'motion_composition' ? { action: 'save' } : tool.name === 'generation_models' ? { action: 'list', kind: 'image' } : ['motion_images', 'video_generations', 'voice_generations'].includes(tool.name) ? { action: 'list' } : {}) });
   assert.deepEqual(requests.map(r => [r.method, r.url.split('4173')[1]]), [
     ['GET', '/api/state'], ['POST', '/api/projects'], ['GET', '/api/projects/p'],
     ['POST', '/api/projects/p/production'],
@@ -327,6 +327,7 @@ test('remote proxy maps every engine operation and preserves HTTP failures', asy
     ['POST', '/api/design/projects/p/motion'],
     ['GET', '/api/design/projects/p/images'],
     ['GET', '/api/generation/models?kind=image'],
+    ['GET', '/api/projects/p/voices'],
     ['GET', '/api/projects/p/generations'],
     ['POST', '/api/tools/library_list'],
   ]);

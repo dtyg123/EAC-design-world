@@ -1834,3 +1834,5 @@ svg { flex-shrink: 0; }
 .generation-models .form-row { align-items: end; margin-bottom: 10px; }
 .generation-models select { min-width: 0; width: 100%; }
 .generation-models p { font-size: 12px; line-height: 1.6; margin: 6px 0; overflow-wrap: anywhere; }
+
+.voice-generation audio{display:block;width:min(100%,640px);margin:8px 0}.voice-generation .form-row>label{flex:1 1 140px}.voice-generation select,.voice-generation input{max-width:100%}

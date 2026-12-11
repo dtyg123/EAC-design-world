@@ -45,13 +45,14 @@ export function falInput(kind, params) {
   }
   return { prompt: params.prompt, duration: String(params.seconds), resolution: '720p', aspect_ratio: params.size === '720p-16:9' ? '16:9' : '9:16' };
 }
-export async function generateFalMedia({ kind, params, key, signal, onRemote = async () => {}, request = fetch, pollIntervalMs = 2000 }) {
-  const body = falInput(kind, params);
-  const accepted = await falJson(`${FAL_BASE}/${params.model}`, { request, signal, key, body });
+export async function runFalQueue({ model, body, key, signal, onRemote = async () => {}, request = fetch, pollIntervalMs = 2000 }) {
+  if (typeof model !== 'string' || !/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)+$/.test(model)) throw new FalError('fal 模型路径无效');
+  signal.throwIfAborted();
+  const accepted = await falJson(`${FAL_BASE}/${model}`, { request, signal, key, body });
   const id = accepted?.request_id;
   if (typeof id !== 'string' || !identifier.test(id) || (key && id.includes(key))) throw new FalError('fal 服务未返回有效任务 ID');
   await onRemote({ id, status: 'queued', progress: 0, provider: 'fal' });
-  const root = `${FAL_BASE}/${params.model.split('/').slice(0, 2).join('/')}/requests/${id}`;
+  const root = `${FAL_BASE}/${model.split('/').slice(0, 2).join('/')}/requests/${id}`;
   for (const [field, expected] of [['status_url', `${root}/status`], ['response_url', root], ['cancel_url', `${root}/cancel`]]) {
     if (accepted[field] !== undefined && accepted[field] !== expected) throw new FalError('fal 服务返回了不匹配的任务地址');
   }
@@ -67,6 +68,10 @@ export async function generateFalMedia({ kind, params, key, signal, onRemote = a
   }
   const result = await falJson(root, { request, signal, key });
   if (result.error || result.error_type || result.detail) throw new FalError('fal 提供方生成失败，请在提供方查看任务详情');
+  return { id, result };
+}
+export async function generateFalMedia({ kind, params, ...options }) {
+  const { id, result } = await runFalQueue({ ...options, model: params.model, body: falInput(kind, params) });
   if (kind === 'image') {
     if (!Array.isArray(result.images) || result.images.length !== params.count) throw new FalError('fal 返回的候选数量与请求不符');
     return { id, images: result.images.map(image => ({ url: falMediaUrl(image?.url).href })) };

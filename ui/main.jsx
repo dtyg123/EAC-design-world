@@ -32,7 +32,7 @@ const imagePattern = /\.(png|jpe?g|webp|gif|avif|svg)(?:\?|$)/i;
 const displayDate = date => date ? new Date(date).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) : '';
 const hasAudio = asset => asset.kind === 'audio' || (asset.kind === 'video'
   && (asset.probe?.streams?.some(stream => stream.codec_type === 'audio') ?? false));
-const productionCapabilities = new Set(['ffmpeg', 'browser', 'desktop', 'voice', 'music', 'transcription', 'captions', 'semantic-review', 'grading', 'stock', 'nle-export']);
+const productionCapabilities = new Set(['ffmpeg', 'browser', 'desktop', 'voice', 'cloud-voice', 'music', 'transcription', 'captions', 'semantic-review', 'grading', 'stock', 'nle-export']);
 const embeddedInHost = window.parent !== window;
 if (embeddedInHost) document.documentElement.setAttribute('data-embedded', '');
 const editableSettings = settings => ({ outputRoot: settings.outputRoot || '', ttsVoice: settings.ttsVoice || '', quality: settings.quality || 'draft',
@@ -45,6 +45,7 @@ const secretSettings = [
   ['jamendoClientId', 'Jamendo Client ID', 'devportal.jamendo.com 免费注册（CC 配乐）'],
   ['imageApiKey', '图像 API Key', '填写图像服务密钥'],
   ['videoApiKey', '视频 API Key', '填写视频服务密钥'],
+  ['ttsApiKey', '云端配音 API Key', '填写 fal.ai Key，仅用于 Kokoro 配音'],
 ];
 const secretConfigured = (settings, key) => Boolean(settings?.[`${key}Configured`]);
 const pickerIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
@@ -338,6 +339,8 @@ function SettingsView({ settings, capabilities, onSave, busy, connected }) {
         <label>输出目录<input required value={draft.outputRoot || ''} placeholder="D:\EAC design world\output" onChange={event => set('outputRoot', event.target.value)} /></label>
         <div className="form-row"><label>旁白声音<input list="narration-voices" value={draft.ttsVoice || ''} placeholder="系统默认或已安装声线名称" onChange={event => set('ttsVoice', event.target.value)} /></label><label>默认画质<select aria-label="默认画质" value={draft.quality || 'draft'} onChange={event => set('quality', event.target.value)}><option value="draft">草稿 · Draft</option><option value="production">正式 · Production</option></select></label></div>
         <datalist id="narration-voices"><option value="mambo-zh">曼波中文 · 本地</option></datalist>
+        <div className="section-heading small"><Radio size={16} /><div><h3>Kokoro 云端配音</h3><p>在动效工作台的「视频剪辑」中选择语言和音色，生成候选后试听并采纳；本地旁白仍使用上方声音。</p></div></div>
+        <SecretField settingKey="ttsApiKey" label="云端配音 API Key" hint="填写 fal.ai Key，仅发送至官方配音队列；按服务实际用量计费" configured={secretConfigured(settings, 'ttsApiKey')} value={secrets.ttsApiKey} cleared={cleared.has('ttsApiKey')} disabled={Boolean(busy)} onChange={value => setSecret('ttsApiKey', value)} onClear={() => clearSecret('ttsApiKey')} />
         <div className="button-row"><Button type="button" variant="secondary" disabled={!mamboVoice?.available || draft.ttsVoice === 'mambo-zh'} onClick={() => set('ttsVoice', 'mambo-zh')}>使用曼波中文</Button><span className="muted">{draft.ttsVoice === 'mambo-zh' ? '已选择曼波中文' : '留空使用系统默认声音'}{mamboVoice?.available === false ? ` · ${mamboVoice.detail}` : ''}</span></div>
         <div className="section-heading small"><Search size={16} /><div><h3>网络素材与配乐</h3><p>免费注册获取 API Key 后填入；已保存的 Key 不会显示，留空即保持不变</p></div></div>
         <div className="form-row">{secretSettings.slice(0, 2).map(([key, label, hint]) => <SecretField key={key} settingKey={key} label={label} hint={hint} configured={secretConfigured(settings, key)}
@@ -543,8 +546,8 @@ function WorkflowView({ project, busy, onJob, onPlan, jobs, capabilities, connec
   const latestCaptionJob = jobs.find(job => job.type === 'captions' && job.params?.assetId === speechAsset?.id);
   const voiceCapability = capabilities.find(item => item.id === 'voice');
   const voiceLabel = voiceCapability?.voices?.find(item => item.id === (settings?.ttsVoice || ''))?.name || settings?.ttsVoice || '系统默认';
-  const voiceJob = jobs.find(job => job.type === 'voice' && isActive(job));
-  const lastVoiceJob = jobs.find(job => job.type === 'voice');
+  const voiceJob = jobs.find(job => job.type === 'voice' && job.params?.provider !== 'fal' && isActive(job));
+  const lastVoiceJob = jobs.find(job => job.type === 'voice' && job.params?.provider !== 'fal');
   const captionDisabled = !connected || Boolean(busy) || Boolean(speechJob) || Boolean(captionJob)
     || !speechAsset?.transcript?.segments?.length || !project?.clips?.some(clip => clip.assetId === speechAsset?.id);
   return <div className="workflow-layout"><div className="workflow-main">

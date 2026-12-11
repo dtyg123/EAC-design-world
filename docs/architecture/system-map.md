@@ -20,6 +20,9 @@ flowchart TD
   Images --> Media
   Engine --> Videos[Video provider requests and candidate validation]
   Videos --> Media
+  Engine --> Speech[Cloud narration candidates and adoption]
+  Speech --> Media
+  Speech --> Fal
   Images --> GenerationHTTP[Generation URL and bounded response rules]
   Videos --> GenerationHTTP
   Engine --> Models[Provider presets and model directories]
@@ -65,6 +68,13 @@ flowchart TD
   Adoption checks candidate ownership/hash and the current project revision, then
   uses normal asset import; it does not automatically change the timeline. UI guards
   unsaved drafts. Cancelling local work cannot guarantee that a remote render stops.
+- Cloud narration: existing `voice` jobs with explicit `provider=fal` produce Kokoro
+  candidates. A separate write-only credential never falls back to image/video keys.
+  Language endpoints and exact voices/speed follow checked official schemas. Shared
+  fal polling retains provider IDs; staged WAV downloads are bounded, probed and
+  decoded before publication. Explicit adoption checks ownership/hash/current revision
+  and sets `voicePath` plus an audio asset in one Store update. The local voice path
+  stays independent; no remote-cancel, resume or automatic paid retry is promised.
 - Review: timeline comments/proposals live in the existing Store under an independent
   review revision. The engine reuses timeline validation; only explicit user acceptance
   changes the video. Source thumbnail/waveform jobs reuse the existing queue/runner.
@@ -83,7 +93,7 @@ flowchart TD
   drafts and explicit saves; stale responses and failed catalogs cannot change the
   selected model or projects. fal lists public models anonymously and uses explicit
   reviewed profiles for generation; compatible services retain existing protocols.
-  Native fal is below the image/video adapters, never a second queue or persistence
+  Native fal is below the image/video/speech adapters, never a second queue or persistence
   authority. Catalog membership is not proof of model permission or quota.
 - Maintenance: HTTP/host adapters delegate to maintenance, feed, updater and reload
   lifecycles. Signed remote updates, trusted local packages and host cache reload

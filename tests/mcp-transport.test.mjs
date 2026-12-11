@@ -50,6 +50,10 @@ test('real stdio MCP imports a Shotcraft templateId through the HTTP server', { 
     });
     const project = await call('project_create', { title: 'MCP template transport', width: 320, height: 180, fps: 12 });
     assert.deepEqual((await call('video_generations', { action: 'list', projectId: project.id })).jobs, []);
+    const voices = await call('voice_generations', { action: 'list', projectId: project.id });
+    assert.deepEqual(voices.jobs, []); assert.equal(voices.provider.languages.length, 9);
+    const unavailableVoice = await client.callTool({ name: 'job_submit', arguments: { projectId: project.id, type: 'voice', params: { provider: 'fal', language: 'en-US', voice: 'af_heart', text: 'no configured key' } } });
+    assert.equal(unavailableVoice.isError, true); assert.match(unavailableVoice.content[0].text, /API Key/);
     const models = await call('generation_models', { kind: 'image', action: 'list' });
     assert.equal(models.kind, 'image'); assert.ok(models.providers.some(provider => provider.id === 'compatible'));
     const missingService = await client.callTool({ name: 'generation_models', arguments: { kind: 'image', action: 'refresh' } });
