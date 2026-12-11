@@ -62,6 +62,11 @@ export function createRemoteEngine(url, request = fetch) {
         if (args.action === 'import') return call(`${project}/generations`, { method: 'POST', args });
         throw new Error('action 必须为 list 或 import');
       }
+      if (name === 'generation_models') {
+        if (args.action === 'list') return call(`/api/generation/models?kind=${encodeURIComponent(args.kind ?? '')}`);
+        if (args.action === 'refresh') return call('/api/generation/models', { method: 'POST', args });
+        throw new Error('action 必须为 list 或 refresh');
+      }
       const routes = {
         status: ['/api/state', 'GET'],
         project_create: ['/api/projects', 'POST'],

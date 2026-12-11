@@ -50,6 +50,10 @@ test('real stdio MCP imports a Shotcraft templateId through the HTTP server', { 
     });
     const project = await call('project_create', { title: 'MCP template transport', width: 320, height: 180, fps: 12 });
     assert.deepEqual((await call('video_generations', { action: 'list', projectId: project.id })).jobs, []);
+    const models = await call('generation_models', { kind: 'image', action: 'list' });
+    assert.equal(models.kind, 'image'); assert.ok(models.providers.some(provider => provider.id === 'compatible'));
+    const missingService = await client.callTool({ name: 'generation_models', arguments: { kind: 'image', action: 'refresh' } });
+    assert.equal(missingService.isError, true); assert.match(missingService.content[0].text, /API/);
     const imported = await call('asset_import', { projectId: project.id, templateId: 'sc-blur-slide' });
     assert.equal(imported.assets.length, 1);
     assert.equal(imported.assets[0].kind, 'video');

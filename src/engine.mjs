@@ -20,6 +20,7 @@ import { validateClipMotion } from './clip-motion.mjs';
 import { motionFromHtml, motionToHtml } from './motion-composition.mjs';
 import { generateImageCandidates, imageGenerationStatus, prepareImageGeneration, readImageCandidate, storeImageReference, validateImageSettings } from './image-generation.mjs';
 import { discardVideoGeneration, generateVideoCandidate, prepareVideoGeneration, videoGenerationStatus, validateVideoSettings, verifyGeneratedVideo } from './video-generation.mjs';
+import { modelCatalogConfig, modelCatalogView, refreshModelCatalog } from './generation-models.mjs';
 import { prepareShotPlan, planFingerprint, renderFingerprint, readProductionBoard,
   assembleShotPlan, requireProductionTimeline, reviewProduction } from './production.mjs';
 
@@ -173,7 +174,7 @@ async function acquireWriterLock(directory) {
   }
 }
 
-export async function createEngine({ dataDir, transcribeMedia: suppliedTranscriber, stageImageReference = storeImageReference, videoGenerationOptions = {} } = {}) {
+export async function createEngine({ dataDir, transcribeMedia: suppliedTranscriber, stageImageReference = storeImageReference, videoGenerationOptions = {}, modelCatalogOptions = {} } = {}) {
   const store = new Store(dataDir);
   await mkdir(store.root, { recursive: true });
   const directory = await realpath(store.root);
@@ -192,6 +193,9 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
   const controllers = new Map();
   const uploadControllers = new Map();
   const imageSubmissions = new Set();
+  const catalogRequests = new Map();
+  const catalogTasks = new Set();
+  let catalogCommit = Promise.resolve();
   let pumping = false;
   let scheduled = false;
   let closed = false;
@@ -813,7 +817,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
     store, designStore, capabilities, library,
     setMaintenanceMode(value) { maintenanceMode = value; },
     async state({ includeTemplates = true } = {}) {
-      const { composer, timelineReviews, ...state } = store.snapshot();
+      const { composer, timelineReviews, generationCatalogs, ...state } = store.snapshot();
       let gradingPresets = [];
       try { const { GRADING_PRESETS } = await import('./media/grading.mjs'); gradingPresets = GRADING_PRESETS; }
       catch { /* Grading module absent in stripped installs; the UI hides the panel. */ }
@@ -834,6 +838,14 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
       }
       validateImageSettings({ ...store.state.settings, ...next });
       validateVideoSettings({ ...store.state.settings, ...next });
+      for (const kind of ['image', 'video']) {
+        const before = modelCatalogConfig(store.state.settings, kind);
+        const after = modelCatalogConfig({ ...store.state.settings, ...next }, kind);
+        if (before.base !== after.base && next[`${kind}ApiKey`] === undefined) next[`${kind}ApiKey`] = '';
+        if (modelCatalogConfig(store.state.settings, kind).identity !== modelCatalogConfig({ ...store.state.settings, ...next }, kind).identity) {
+          catalogRequests.get(kind)?.controller.abort();
+        }
+      }
       Object.assign(store.state.settings, next);
       await store.save();
       return publicSettings(store.state.settings);
@@ -857,6 +869,38 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
       if (closed && !['status', 'project_get', 'job_status', 'template_read', 'library_read', 'library_list', 'library', 'design_state', 'composer_get'].includes(name)) throw new Error('EAC 服务已关闭');
       switch (name) {
         case 'status': return engine.state();
+        case 'generation_models': {
+          const { kind, action } = args;
+          const config = modelCatalogConfig(store.state.settings, kind);
+          if (action === 'list') return modelCatalogView(store.state.settings, kind, store.state.generationCatalogs?.[kind]);
+          if (action !== 'refresh') throw new Error('action 必须为 list 或 refresh');
+          const active = catalogRequests.get(kind);
+          if (active?.identity === config.identity && !active.controller.signal.aborted) return active.task;
+          active?.controller.abort();
+          const record = { controller: new AbortController(), identity: config.identity };
+          record.task = (async () => {
+            try {
+              const result = await refreshModelCatalog(config, { ...modelCatalogOptions, signal: record.controller.signal });
+              const commit = catalogCommit.catch(() => {}).then(async () => {
+                if (closed || record.controller.signal.aborted || catalogRequests.get(kind) !== record
+                  || modelCatalogConfig(store.state.settings, kind).identity !== config.identity) throw new Error('服务设置已变化或服务已关闭，请重新刷新目录');
+                const previous = store.state.generationCatalogs;
+                const next = { ...previous, [kind]: result };
+                store.state.generationCatalogs = next;
+                try { await store.save(); }
+                catch (error) { if (store.state.generationCatalogs === next) store.state.generationCatalogs = previous; throw error; }
+                return modelCatalogView(store.state.settings, kind, result);
+              });
+              catalogCommit = commit;
+              return await commit;
+            } finally {
+              if (catalogRequests.get(kind) === record) catalogRequests.delete(kind);
+              catalogTasks.delete(record.task);
+            }
+          })();
+          catalogRequests.set(kind, record); catalogTasks.add(record.task);
+          return record.task;
+        }
         case 'project_create': {
           const project = await projectInput(args);
           store.state.projects.unshift(project);
@@ -1189,12 +1233,14 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
           }
         }
         for (const controller of controllers.values()) controller.abort(new Error('服务关闭'));
+        for (const record of catalogRequests.values()) record.controller.abort();
         for (const { controller, stream } of uploadControllers.values()) {
           controller.abort(new Error('服务关闭'));
           stream.destroy?.();
         }
         try {
           await Promise.allSettled([...imageSubmissions]);
+          await Promise.allSettled([...catalogTasks]);
           await Promise.allSettled([...uploadControllers.keys()]);
           await pumpTask;
           for (const job of store.state.jobs) if (job.type === 'image-generate') await discardImageReference(job);

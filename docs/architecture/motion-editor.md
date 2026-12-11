@@ -216,10 +216,60 @@ endpoints. Generic HTTP tool dispatch remains closed to this mutating operation.
 No second project store, scheduler or provider gateway is introduced.
 
 This independently implements text-to-video candidates for the chosen protocol;
-first-frame input, multi-reference video, provider catalogs and all-model parity
-are not implemented. Tests use an explicitly labeled local fixture with real MP4
+first-frame input, multi-reference video, native provider protocols and all-model
+parity are not implemented. Compatible-service directories are described below. Tests use an explicitly labeled local fixture with real MP4
 decoding and Chromium. Cloud model acceptance needs the user's configured service.
 
+
+## Service presets and model directories
+
+Settings has independent image/video provider selectors for OpenAI, a custom
+OpenAI-compatible connection, and a local compatible service. Choosing a provider
+fills its API base and clears the old model/key draft. Manually changing a service
+address also clears the old key; type the new credential before saving. This avoids
+silently forwarding one service's saved credential to another. Untouched settings
+saves still preserve existing keys; keys are never read into the browser.
+
+After saving the connection, use **刷新图像模型目录** / **刷新视频模型目录**.
+OpenAI model presets appear before the first refresh; a current manual model stays
+available even when it is absent from a returned directory. Search the IDs, choose
+one, and **保存设置** to use it in the existing candidate workflow. Listing models
+never generates media or edits a project. Catalog membership does not establish
+Images/edits/Videos support, account permission, quota or quality; unknown capability
+is not promoted to a verified capability. Generation failures remain explicit.
+
+`src/generation-models.mjs` owns presets, safe listing and the independent bounded
+`GET <saved-api-base>/models` client. It reuses generation URL and byte-limit rules:
+HTTPS for remote services, loopback HTTP without a key allowed, no redirects, only
+same-origin cursor pagination, twenty seconds, at most twenty pages/5000 unique IDs
+and 2 MB total. Keep only validated model IDs, never arbitrary provider metadata,
+error bodies or transport diagnostics. No provider URL/key is accepted from refresh
+arguments. Failed/incomplete refreshes preserve the previous catalog and choice;
+a successful empty directory is recorded honestly.
+
+The engine owns cache persistence in the existing Store, separated from projects
+and public state. Its internal identity includes kind, normalized base and a digest
+of the credential: changing destination/account hides old results and aborts active
+requests, including change-away-and-back schedules. Address-only settings updates
+clear the previous credential at the engine boundary as well. Catalog commits are
+serialized across modalities so one failed save cannot escape through another
+catalog commit. Concurrent refreshes for the
+same identity share one request; shutdown aborts and drains them before releasing
+the writer lock. The browser aborts obsolete read/refresh owners on saves/unmounts,
+and never applies one service's late response to another. Draft address changes hide
+old directory options before save. Manual model entry remains supported.
+
+Native/HTTP/MCP `generation_models {action:list|refresh,kind:image|video}` delegates
+to the same engine. GET `/api/generation/models?kind=...` reads local presets/cache;
+POST `/api/generation/models` explicitly refreshes it. The mixed tool is conservatively
+mutating and is excluded from generic HTTP dispatch. Preset selection and default
+model changes remain explicit Settings saves; no automatic paid failover occurs.
+
+This is a directory for the Images/Videos-compatible connections already supported
+by EAC. fal.ai/Atlas/WaveSpeed native requests and public-directory formats, multiple
+saved connections per modality, environment-key fallback, local agent image login,
+and remote music/TTS model routes remain separate work. These are not hidden behind
+compatible presets or claimed operational from a model name.
 ## Timeline collaboration
 
 The video workspace now has a right-hand **Review** panel: select a time range,

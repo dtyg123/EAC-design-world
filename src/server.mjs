@@ -229,6 +229,11 @@ export async function startServer({ engine: suppliedEngine, port = Number(proces
         }
         if (url.pathname === '/api/state' && request.method === 'GET') return json(response, 200, await engine.state({ includeTemplates: url.searchParams.get('templates') !== '0' }));
         if (url.pathname === '/api/settings' && request.method === 'PUT') return json(response, 200, await engine.settingsUpdate(await body(request)));
+        if (url.pathname === '/api/generation/models') {
+          if (request.method === 'GET') return json(response, 200, await engine.handle('generation_models', { kind: url.searchParams.get('kind'), action: 'list' }));
+          if (request.method === 'POST') return json(response, 200, await engine.handle('generation_models', { ...await body(request), action: 'refresh' }));
+          return json(response, 405, { error: '模型目录仅支持 GET / POST' });
+        }
         if (url.pathname === '/api/files' && ['GET', 'HEAD'].includes(request.method)) {
           const path = url.searchParams.get('path') || '';
           if (!await engine.canServeFile(path)) return json(response, 403, { error: '文件不属于已导入素材或输出目录' });

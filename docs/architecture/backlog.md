@@ -50,6 +50,8 @@ the old implementation has gone, checks pass, and the result is independently re
 
 | A39 | P1 / implemented; verification in progress.md | Video generation candidates with explicit preview and adoption into an existing video project | Existing queue and write-only settings; Videos-compatible async requests, remote IDs/progress, bounded streamed download and real H.264 decode, ownership/hash/revision checks through asset import; browser drafts and independent tracks retained. Real cloud-model acceptance requires user configuration; no first-frame, all-provider or remote-cancel guarantee; ADR-025 |
 
+| A40 | P1 / implemented; verification in progress.md | Service presets, safe model directory refresh/search/selection for existing image/video candidate connections | Shared generation HTTP validation; existing Store/settings, credential-bound cache, explicit defaults, failed refresh preservation and close drain; native/HTTP/MCP, Chromium and actual image/video fixture checks. Native fal/Atlas/WaveSpeed protocols and multiple account connections remain separate; ADR-026 |
+
 ## Requires confirmation
 
 The proposed A22 human-selection-wins behavior needs a product decision because it

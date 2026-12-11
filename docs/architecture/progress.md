@@ -11,7 +11,7 @@ Windows: Node 26.7.0, npm 11.19.0, Python 3.12; FFmpeg/FFprobe
 
 - [Canonical implementations](canonical-implementations.md): what callers reuse.
 - [System map](system-map.md): ownership and dependency rules; [audit inventory](audit-inventory.md): B01–B22.
-- [Decisions](decisions.md): ADR-001–024 and rejected alternatives; [backlog](backlog.md): A01–A38 status/next steps.
+- [Decisions](decisions.md): ADR-001–026 and rejected alternatives; [backlog](backlog.md): A01–A40 status/next steps.
 - [Before/after](before-after.md): observable changes; [Agent trials](agent-trials.md): three fresh plans/four rejection probes.
 
 A15 checked `c05937c` plus caller/test edits later committed as `830003b`; only docs changed afterward.
@@ -905,6 +905,95 @@ social publishing remain outside this increment. Historical A28/A29/A32 and prio
 transaction limits remain unresolved. Reference/experiment helpers were removed;
 formal evidence and failure data stay preserved outside the source tree. No merge,
 release or server deployment is part of this work.
+
+## 2026-12-11 — Generation service presets and model directories
+
+Independently extended the publicly documented provider/settings/catalog workflow
+from the same pinned README (405/411/443–458) and its public user guide only.
+Read-only exploration used no upstream implementation, tests, assets, dependencies
+or runtime. Provenance/hashes are retained in the external evidence directory:
+`C:/Users/Administrator/.local/share/opencode/files/docs/eac-model-catalog-2026-12-11T12-56-41-699Z/`. See ADR-026/A40.
+
+The existing Settings page now offers OpenAI, custom compatible and loopback service
+presets, separate image/video saved defaults, directory refresh/search/selection and
+manual IDs. Generation still uses the existing Images/Videos queue and explicit
+candidate adoption. Pre-refresh OpenAI presets are marked as presets; returned IDs
+are marked catalog; an absent current choice stays marked selected. Directory
+membership does not establish protocol capability, account access, quota or quality.
+No automatic paid service/model failover or fabricated provider compatibility.
+
+The new generation-models module shares generation-http rules and implements only
+the official OpenAI-compatible GET /models data/id contract. It follows bounded
+same-origin after cursors, never arbitrary next URLs or redirects. The twenty-second,
+20-page/5000-ID/2-MB ceilings reject partial results. Only validated IDs are stored,
+never provider metadata, response bodies, credential-bearing transport errors or
+arbitrary request-supplied destinations/keys. Catalog caches are bound to modality,
+normalized base and credential digest, stay out of public state/projects, survive
+restart and retain previous results on failure. A successful empty list stays empty.
+Settings changes abort old requests, including change-away-and-back; equal refreshes
+share one request. Close aborts/drains refreshes before releasing the writer lock.
+
+Native/HTTP/MCP generation_models list|refresh use one engine authority. Settings
+saves choose the actual default for existing image/video generators. UI aborts stale
+responses on connection/save/unmount, preserves model/manual drafts, and hides old
+catalog options as soon as the draft address differs. Provider switches clear the
+old key; engine address-only API updates clear it as well when replacement is absent.
+
+Read-only review found a P1 address-only direct-API key reuse and a P2 cross-modality
+cache-save race. The first external red attempt established the credential failure
+but not commit ordering (2/1/1). A held disk write plus a full in-memory response turn
+then reproduced both exact failures (2/0/2). Fixes bind credentials at the engine
+boundary and serialize catalog commits with identity/cancel/close rechecks and
+per-commit restoration. A third static UI finding about unsaved service/catalog
+ownership had already been fixed and is covered by browser assertions. The final
+read-only follow-up found no remaining demonstrated blocker in that reviewed scope.
+This does not claim to repair pre-existing general Store B14/B15 transactions.
+
+| Executed check | Result | Evidence |
+| --- | --- | --- |
+| npm ci / final build / diff | Passed; package and lock unchanged; prior advisories retained | npm-ci.log, build-final.log |
+| Architecture | 103 modules / 520 imports / 0 cycles / 0 violations | architecture-final.log |
+| Final Node 26.7.0 npm test after all reviewed source/test changes | 652 total / 639 passed / 0 failed / 13 original skips / 0 cancelled | full-final.log |
+| Node 22.23.5 catalog/video/images/native/MCP/secrets/requests suites | 72/72, no failures/skips/cancellations | node22-final.tap |
+| Reviewed catalog focused checks | 8/8 | catalog-reviewed.tap |
+| Controlled old-code credential / concurrent-save regressions | 2 total / 0 passed / 2 expected failures before repair | review-red-controlled.tap |
+| Previous commit CI | macOS successful; Windows stdio connection closed, unresolved here | pr-before.json, ci-video-failed.log |
+| Actual original runtime | 5 video / 1 design / Review 6/settings unchanged; PID 23932; no writes/errors; 390px | live-ui-receipt.json, live-catalog-*.png |
+
+Chromium configured a clearly labeled local provider through the real Settings UI,
+refreshed/searched/saved both model choices, then actual JSON image and multipart
+video requests carried those exact IDs. FFmpeg-produced raster/MP4 candidates were
+validated by the existing decoders, and video generation left its project untouched.
+HTTP 503 retained the catalog/choice; held obsolete responses could not populate the
+new service. Manual and preset endpoint changes cleared the old key, untouched
+credentials stayed private, and both Settings and mobile 390px remained usable.
+
+The first pre-review-fix full run (650/636/1/13) reproduced historical A28's PNG export
+Page.captureScreenshot error. Its full log is full-before-review-fixes.log; no screenshot
+implementation, assertion or timeout was changed. The existing export test's finally
+removed its fixture; no recoverable PNG failure fixture remains, so the raw failure
+is the available evidence. It is not a pass or a fix. The passing final full run above used the subsequent reviewed production changes
+and two additional regression tests; it does not establish a PNG capture repair.
+The preceding video commit 0628ae1 later completed remote CI: macOS succeeded,
+Windows failed tests/local-mcp.test.mjs with MCP error -32000 Connection closed.
+ci-video-failed.log preserves the full remote failure; its cause is not established
+by local passes or the new catalog work.
+
+Actual standalone EAC was restarted with the same original data directory (PID 23932).
+Browser checks made no write API calls; five video projects, one design project,
+Review revision 6 and settings compare unchanged, with no active jobs/page errors
+and a 390px viewport. Unconfigured refresh is disabled, provider selection changes
+only a draft. This is not reauthenticated DSH or native Qt acceptance. No real
+cloud model was invoked; configured compatible API/model/key is needed for real
+remote availability and quality acceptance.
+
+Native fal/Atlas/WaveSpeed formats, multiple connections per modality, environment
+credential fallback, local-agent image-login reuse, and cloud music/TTS routes remain
+unimplemented. They are explicit remaining feature gaps, not implied by custom
+compatible configuration. Prior first-frame/masks/realtime/publishing and historical
+A28/A29/A32 limits stay open. Reference and experiment helpers are deleted after
+use; official failure logs/data remain outside the checkout. No merge/release/server
+deployment is authorized by this increment.
 
 ## Retained failures and diagnostic limits
 

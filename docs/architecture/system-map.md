@@ -22,6 +22,8 @@ flowchart TD
   Videos --> Media
   Images --> GenerationHTTP[Generation URL and bounded response rules]
   Videos --> GenerationHTTP
+  Engine --> Models[Provider presets and model directories]
+  Models --> GenerationHTTP
   UI --> Composition
   Media --> Motion
   HTTP --> Maintenance[Maintenance / signed updates]
@@ -72,6 +74,11 @@ flowchart TD
   Reference edits snapshot draft-image bytes into private job inputs; Store jobs
   contain their metadata/hash only. The shared media runner validates input/output
   rasters, terminal states/restart clean inputs, and HTTP cannot serve private inputs.
+- Generation settings: engine model-directory operations own cached IDs in the same
+  Store, keyed by modality/destination/credential identity. UI owns connection/model
+  drafts and explicit saves; stale responses and failed catalogs cannot change the
+  selected model or projects. This lists compatible services and is not a universal
+  provider gateway or proof of model permissions/capabilities.
 - Maintenance: HTTP/host adapters delegate to maintenance, feed, updater and reload
   lifecycles. Signed remote updates, trusted local packages and host cache reload
   remain different contracts; no generic transaction facade was added.

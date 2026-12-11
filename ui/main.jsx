@@ -19,6 +19,7 @@ import AudioTemplates from './AudioTemplates';
 import ProductionBoard from './ProductionBoard';
 import Dialog from './Dialog';
 import ThemeControl from './ThemeControl';
+import GenerationModels from './GenerationModels';
 import './styles.css';
 import './polish.css';
 
@@ -294,12 +295,21 @@ function SettingsView({ settings, capabilities, onSave, busy, connected }) {
   const [cleared, setCleared] = useState(() => new Set());
   const [dirty, setDirty] = useState(false);
   const [section, setSection] = useState('production');
+  const [catalogVersion, setCatalogVersion] = useState(0);
   useEffect(() => { if (!dirty) setDraft(editableSettings(settings)); }, [settings, dirty]);
   const set = (key, value) => { setDraft(current => ({ ...current, [key]: value })); setDirty(true); };
   const setSecret = (key, value) => {
     setSecrets(current => ({ ...current, [key]: value }));
     setCleared(current => { if (!current.has(key)) return current; const next = new Set(current); next.delete(key); return next; });
     setDirty(true);
+  };
+  const setGenerationBase = (kind, value) => {
+    const key = `${kind}ApiKey`;
+    if ((draft[`${kind}ApiBase`] || '').trim().replace(/\/+$/, '') !== value.trim().replace(/\/+$/, '')) {
+      setSecrets(current => ({ ...current, [key]: '' }));
+      setCleared(current => new Set(current).add(key));
+    }
+    set(`${kind}ApiBase`, value);
   };
   const clearSecret = key => {
     setSecrets(current => ({ ...current, [key]: '' }));
@@ -317,7 +327,7 @@ function SettingsView({ settings, capabilities, onSave, busy, connected }) {
       if (cleared.has(key)) body[key] = '';
       else if (typed) body[key] = typed;
     }
-    if (await onSave(body)) { setDirty(false); resetSecrets(); }
+    if (await onSave(body)) { setDirty(false); resetSecrets(); setCatalogVersion(value => value + 1); }
   };
   const sections = [['production', Folder, '输出与制作'], ['capabilities', Radio, '服务能力']];
   return <div className="settings-workspace">
@@ -336,10 +346,14 @@ function SettingsView({ settings, capabilities, onSave, busy, connected }) {
           value={secrets.jamendoClientId} cleared={cleared.has('jamendoClientId')} disabled={busy === 'settings'} onChange={value => setSecret('jamendoClientId', value)} onClear={() => clearSecret('jamendoClientId')} />
           <label>剪映草稿目录<input value={draft.jianyingDraftRoot || ''} placeholder="留空自动检测 JianyingPro 草稿目录" onChange={event => set('jianyingDraftRoot', event.target.value)} /></label></div>
         <div className="section-heading small"><FileImage size={16} /><div><h3>图像生成服务</h3><p>支持 OpenAI Images 兼容接口；按服务实际用量计费，本机服务可不填密钥</p></div></div>
-        <div className="form-row"><label>图像 API 地址<input aria-label="图像 API 地址" value={draft.imageApiBase} placeholder="https://api.example.com/v1" onChange={event => set('imageApiBase', event.target.value)} /></label><label>图像模型<input aria-label="图像模型" value={draft.imageModel} placeholder="填写服务支持的模型 ID" onChange={event => set('imageModel', event.target.value)} /></label></div>
+        <GenerationModels kind="image" settings={settings} draft={draft} dirty={dirty} busy={Boolean(busy)} version={catalogVersion} onSet={set}
+          onProviderChange={provider => { if (!provider || provider.base === draft.imageApiBase) return; setDraft(current => ({ ...current, imageApiBase: provider.base, imageModel: '' })); clearSecret('imageApiKey'); }} />
+        <div className="form-row"><label>图像 API 地址<input aria-label="图像 API 地址" value={draft.imageApiBase} placeholder="https://api.example.com/v1" onChange={event => setGenerationBase('image', event.target.value)} /></label><label>图像模型<input aria-label="图像模型" value={draft.imageModel} placeholder="填写服务支持的模型 ID" onChange={event => set('imageModel', event.target.value)} /></label></div>
         <SecretField settingKey="imageApiKey" label="图像 API Key" hint="填写图像服务密钥" configured={secretConfigured(settings, 'imageApiKey')} value={secrets.imageApiKey} cleared={cleared.has('imageApiKey')} disabled={Boolean(busy)} onChange={value => setSecret('imageApiKey', value)} onClear={() => clearSecret('imageApiKey')} />
         <div className="section-heading small"><Film size={16} /><div><h3>视频生成服务</h3><p>支持 OpenAI Videos 兼容异步接口；按服务实际用量计费，本机服务可不填密钥</p></div></div>
-        <div className="form-row"><label>视频 API 地址<input aria-label="视频 API 地址" value={draft.videoApiBase} placeholder="https://api.example.com/v1" onChange={event => set('videoApiBase', event.target.value)} /></label><label>视频模型<input aria-label="视频模型" value={draft.videoModel} placeholder="填写支持视频生成的模型 ID" onChange={event => set('videoModel', event.target.value)} /></label></div>
+        <GenerationModels kind="video" settings={settings} draft={draft} dirty={dirty} busy={Boolean(busy)} version={catalogVersion} onSet={set}
+          onProviderChange={provider => { if (!provider || provider.base === draft.videoApiBase) return; setDraft(current => ({ ...current, videoApiBase: provider.base, videoModel: '' })); clearSecret('videoApiKey'); }} />
+        <div className="form-row"><label>视频 API 地址<input aria-label="视频 API 地址" value={draft.videoApiBase} placeholder="https://api.example.com/v1" onChange={event => setGenerationBase('video', event.target.value)} /></label><label>视频模型<input aria-label="视频模型" value={draft.videoModel} placeholder="填写支持视频生成的模型 ID" onChange={event => set('videoModel', event.target.value)} /></label></div>
         <SecretField settingKey="videoApiKey" label="视频 API Key" hint="填写视频服务密钥" configured={secretConfigured(settings, 'videoApiKey')} value={secrets.videoApiKey} cleared={cleared.has('videoApiKey')} disabled={Boolean(busy)} onChange={value => setSecret('videoApiKey', value)} onClear={() => clearSecret('videoApiKey')} />
         <div className="settings-actions"><span className="muted">{dirty ? '有未保存的更改' : '配置与服务保持同步'}</span><Button icon={Check} variant="primary" busy={busy} disabled={!connected || !dirty} type="submit">保存设置</Button></div>
       </form>}

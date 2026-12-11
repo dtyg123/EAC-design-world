@@ -56,6 +56,11 @@ export function mcpRoute(name, args = {}) {
       if (args.action === 'read') return ['GET', `${images}/${encodeURIComponent(args.candidateId)}`];
       throw new Error('action 必须为 list 或 read');
     },
+    generation_models: () => {
+      if (args.action === 'list') return ['GET', `/api/generation/models?kind=${encodeURIComponent(args.kind ?? '')}`];
+      if (args.action === 'refresh') return ['POST', '/api/generation/models', args];
+      throw new Error('action 必须为 list 或 refresh');
+    },
     video_generations: () => {
       const generations = `${project}/generations`;
       if (args.action === 'list') return ['GET', generations];

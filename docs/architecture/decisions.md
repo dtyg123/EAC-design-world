@@ -343,3 +343,26 @@ transcripts remain in Git at `830003b`; this file keeps decisions and their limi
   adoption waits for unsaved timeline edits to be saved and uses existing conflicts,
   history, drafts and undo. Use local provider fixtures plus real FFmpeg/Chromium
   validation; cloud generation quality/availability requires a configured real service.
+
+## ADR-026 — Model directories extend existing generation settings
+
+- Independently implement provider configuration, refresh/search/select and explicit
+  saved defaults from public README/user documentation only. Do not read/import the
+  reference implementation, tests, assets or runtime. Preserve existing generation
+  adapters instead of inventing compatibility for native fal/Atlas/WaveSpeed routes.
+- Keep image/video service settings and write-only keys. Provider presets fill a
+  connection draft; changing destination clears the previous key. Retain manual IDs.
+  Directory membership never implies generation capability, quota or authorization.
+- Share generation HTTP URL/byte limits; use saved settings only for GET /models.
+  Keep safe IDs, bounded same-origin cursor pagination, no redirects or provider
+  diagnostics. Refresh failures leave cache/selection untouched; empty results stay
+  empty. No automatic model or paid provider failover.
+- Existing Store owns per-modality catalogs keyed by base/credential digest. Hide
+  stale account data from public state. Abort superseded requests, deduplicate
+  concurrent reads of the same remote catalog and drain refreshes during close.
+- Native/HTTP/MCP use one engine operation; Settings applies selected models only
+  through ordinary saves. Browser responses remain owned by their saved connection;
+  late old-service data cannot overwrite the new service or project selection.
+- Reject a second gateway/database, arbitrary refresh URLs or request credentials,
+  implicit generation/adoption, environment credential fallback and claims of native
+  all-provider parity. Formal checks and real-fixture limits are in progress.md.

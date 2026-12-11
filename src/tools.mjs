@@ -90,6 +90,9 @@ export const toolDefinitions = [
   { name: 'motion_images', description: '读取动效项目的图像生成候选。list 返回已配置服务状态、生成任务和持久化候选；read 通过 candidateId 返回已验证的嵌入图片 src。生成用 job_submit type=image-generate，params={prompt,count:1..4,size:1024x1024|1536x1024|1024x1536,referenceImage?:嵌入的PNG/JPEG/WebP data URL}，需要设置 OpenAI Images 兼容 API 地址、模型和密钥。提供 referenceImage 时发送参考图编辑请求，模型须支持 images/edits；输入不超过3MB，不接受任意文件路径或远端图片URL。参考图按提交时内容快照，公开任务仅含摘要，完成/失败/取消后清理输入。候选不会自动修改工程；采纳替换时只改图片层 src，保留时间、几何属性和关键帧，再通过 motion_composition save 携带当前 revision 保存。', inputSchema: object({
     action: { type: 'string', enum: ['list', 'read'] }, projectId: text('动效设计项目 ID'), candidateId: text('read 时指定候选 ID')
   }, ['action', 'projectId']) },
+  { name: 'generation_models', description: '读取或刷新当前已保存图像/视频服务的模型目录。list 只读缓存与服务预设；refresh 使用已保存的 API 地址和只写密钥请求 /models，不接受请求中传入的地址或密钥，不修改模型选择或工程。目录可见不等于支持 Images/Videos 或有额度，刷新失败保留旧目录；服务切换后不能复用旧目录。设置与选择需用户在设置页保存，不自动切换付费服务。', inputSchema: object({
+    action: { type: 'string', enum: ['list', 'refresh'] }, kind: { type: 'string', enum: ['image', 'video'] }
+  }, ['action', 'kind']) },
   { name: 'video_generations', description: '读取或采纳视频工程的生成候选。list 返回配置状态和持久化任务；生成用 job_submit type=video-generate，params={prompt,seconds:4|8|12,size:1280x720|720x1280|1792x1024|1024x1792}，需配置 videoApiBase/videoModel/只写videoApiKey，服务须支持 OpenAI Videos 异步接口。生成不会修改素材或时间线。import 必须携带 jobId 与当前工程 revision，验证候选哈希后通过现有素材导入加入同一工程；再通过普通时间线操作编排。取消只停止本地等待/下载，远端任务可能继续运行和计费；job.remote 保留提供方 ID，失败须如实报告。', inputSchema: object({
     action: { type: 'string', enum: ['list', 'import'] }, projectId: text('视频工程 ID'), jobId: text('import 时完成的候选任务 ID'), revision: number('import 时当前工程修订号，必填')
   }, ['action', 'projectId']) },
