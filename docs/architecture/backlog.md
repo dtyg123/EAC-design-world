@@ -58,6 +58,8 @@ the old implementation has gone, checks pass, and the result is independently re
 
 | A43 | P1 / implemented and locally accepted; full regression retains A28 | Motion.md guide creation, fixed download and independent scene-plan reuse | Existing Store/production operations; immutable bounded snapshots of saved facts, explicit notes/Brand Kit/fixed DESIGN.md, no automatic media/approval inheritance, source drafts preserved; ADR-029 |
 
+| A44 | P1 / implemented; final acceptance in progress.md | Template details, explicit independent copies, bounded EAC sharing and saved-source MP4 | Existing DesignStore atomically publishes new r1/resources; native/source/reference modes and per-file licensing stay distinct. Shared engine HTTP/native/MCP, opaque scoped preview/export, actual pixel/video checks and retained drafts. Runtime AGPL notices/source survive copy/edit/re-export; no HyperFrames ZIP/arbitrary runtime compatibility; ADR-030 |
+
 ## Requires confirmation
 
 The proposed A22 human-selection-wins behavior needs a product decision because it

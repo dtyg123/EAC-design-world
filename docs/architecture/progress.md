@@ -12,7 +12,7 @@ Windows: Node 26.7.0, npm 11.19.0, Python 3.12; FFmpeg/FFprobe
 - [OpenMotion public behavior coverage](openmotion-parity.md): explicit current/partial/missing acceptance; no full-parity claim.
 - [Canonical implementations](canonical-implementations.md): what callers reuse.
 - [System map](system-map.md): ownership and dependency rules; [audit inventory](audit-inventory.md): B01–B22.
-- [Decisions](decisions.md): ADR-001–027 and rejected alternatives; [backlog](backlog.md): A01–A41 status/next steps.
+- [Decisions](decisions.md): ADR-001–030 and rejected alternatives; [backlog](backlog.md): A01–A44 status/next steps.
 - [Before/after](before-after.md): observable changes; [Agent trials](agent-trials.md): three fresh plans/four rejection probes.
 
 A15 checked `c05937c` plus caller/test edits later committed as `830003b`; only docs changed afterward.
@@ -1270,6 +1270,150 @@ cloud music/SFX, stable admission, save retry/resume and other provider/account/
 features remain explicit rows in the38-item public behavior matrix. No full-parity,
 merge, release or server-deployment claim is made by this batch.
 
+## Independent template details, copies, EAC packages and saved-source motion — A44 / ADR-030
+
+F04/F05 now use actual source material and capabilities. Search includes brand,
+use, format and frame metadata; details keep production guides, recreation prompts,
+licenses and missing dependencies separate. Browsing/details/package inspection
+are read-only. Explicit native/source/reference copies get fresh project/artifact
+IDs and r1, with source history, selection and unsaved drafts preserved until open.
+Ordinary HTML stays source; reference mode is an editable brief awaiting production.
+The old browser create-empty-project/save-source path is removed. Empty project
+creation keeps its external API contract.
+
+DesignStore serializes project creation, saves and template copies through one
+mutation queue. Candidates and their resources stay private until manifest rename
+succeeds; exclusive file creation and targeted compensation retain immutable paths.
+Tests cover actual rename failure, concurrent candidates/saves, partial preparation,
+restart, historical resource inheritance, collisions, hashes and directory junctions.
+The only platform skip in this area is a file symlink that Windows denied (EPERM).
+This does not solve crash orphan recovery or the video Store's general B14/B15 limits.
+
+Sharing uses original eac-template-package/v1 JSON: 6 MiB request, 4 MiB decoded
+files, 128 files, 128 KiB metadata, safe paths, lengths, SHA-256 and per-file rights.
+Copies and re-exports retain original roles/licenses. Original unlicensed saved work
+needs explicit rights declaration; it cannot override catalog/imported rights.
+Canonical native content separately attaches the EAC AGPL runtime license, notices
+and corresponding motion source while recording composition/assets rights. Copy,
+edit and re-export tests verify every retained runtime byte and license.
+No HyperFrames ZIP, upstream draft package or arbitrary component/runtime parity
+is claimed. Closure scanning is conservative; sandbox isolation remains mandatory.
+
+Selected revisions retain fixed resource manifests. Opaque preview and exports
+serve only entry/listed resources; API fetch, forms and other package URLs stay
+blocked. Source MP4 uses the existing render-template queue, trusted DesignStore,
+explicit revision and integer frame size 16..4096. A private byte snapshot server
+refuses other routes and redirects; source must implement __ready=true and
+__seek(t). Real H.264 frames verify historical r1, CSS/image color and movement;
+missing/tampered resources, encoding failures and cancellation preserve old output.
+The existing templateId/htmlPath/native-motion paths retain their contracts.
+
+The first backend run failed seven tests that wrote Node's read-only TestContext
+passed property and one stale remote-map inventory. Corrected fixture ownership
+uses a WeakSet and all transport operations stay in the inventory; the original
+logs/fixtures are retained. An initial apparently healthy PNG was exposed as white
+by stronger pixel assertions: Chromium local-network policy rejected loopback
+resources from the virtual opaque export document. Verified routed bytes fix the
+actual picture without changing browser permissions, API CORS or the opaque CSP.
+Special #/%/space/Chinese entry names and root single-file resource scopes have
+real browser/pixel checks. Package review found line-comment terminator, quoted
+binding alias and unsupported script/CSS MIME gaps; targeted red-to-green tests
+cover these while retaining every original case.
+
+The first combined closing run recorded 220 tests /216 passed /3 failed /1 skipped.
+The three failures were the retained A28 two-slide PNG capture, a newly exposed
+historical SVG screenshot timeout and blocked legacy relative vendor images.
+The latter two came from this batch's universal export isolation change. Keeping
+inline SVG in the existing HTML export context and fulfilling same-origin vendor
+bytes without redirects restores both contracts; exact red pixels now verify SVG
+and image output. The corrected export/resource/workflow set passed17/17, including
+plain saved-HTML WebSocket isolation and native license persistence. A subsequent
+full run is recorded below; focused success does not establish an A28 repair.
+The two old exporter tests had deleted their failed fixture in finally; only their
+original log remains. All exporter failures now retain their directory. The first
+deck's preserved fixture remains included in the external archive.
+
+Node22.23.5 /Edge151 rendered a real160x96 H.264,4fps,1s source clip, verified by
+FFmpeg decode, plus the built UI's96x64,10fps saved-source MP4. UI checks distinguish
+saved red output from an unsaved green draft, preserve filename/session drafts,
+show actual static-source failure, cancel a real job, and fit320/390px layouts.
+The UI implementation hashes match the delegated final files; only the formal UI
+test's dated machine path was replaced by tmpdir/environment overrides.
+Renderer focused11/11 and existing publication/cancellation10/10 passed; package
+scanner51/51 passed. Interrupted renderer runs are retained and excluded from passes.
+Build passed; architecture recorded111 modules,567 imports,0 cycles/violations.
+
+Harness restart had also stopped the original local service. Restart to PID14660
+preserved all5 video projects,1 empty design project,Review r6/settings and zero
+active jobs. The first read-only helper incorrectly required an artifact in that
+empty design; the second used an ambiguous guide heading. Both observation errors
+are recorded without product changes or writes. Final original-data/browser and
+full-regression receipts below supersede those helper attempts.
+
+Evidence root: C:/Users/Administrator/.local/share/opencode/files/docs/eac-template-workflow-2026-12-11T16-29-35-884Z.
+Real cloud permission/credits/quality and authenticated DSH/native Qt acceptance
+remain separate. Asset versions, first-frame/multiple references, cloud music/SFX,
+stable request identity, retry_save/resume, other providers/accounts and remaining
+host behavior stay open in the38-item public matrix. No full-parity claim is made.
+The first closing full run on Node22.23.5 recorded857 total /843 passed /0 failed /
+14 skipped. A subsequent read-only review still found a source-renderer isolation
+hole: only the entry carried CSP. A real location.replace into a listed secondary
+HTML reached six captures with a service origin and localStorage access. Zero
+WebSocket upgrades were observed, so the retained red proof is an origin/storage
+escape rather than proof of a successful network socket. Every resource response
+now carries scoped CSP (stricter SVG policy), and saved-source contexts separately
+intercept and close all WebSockets. Real navigation now captures origin null with
+storage blocked. An independent attack test removes response CSP and still gets a
+truthful WebSocket failure while preserving the old MP4/report and zero upgrades.
+The targeted final check passed2/2. Its first development fixture incorrectly
+expected a successful render while intentionally attempting a now-blocked socket;
+normal navigation and the explicit socket attack are separate assertions, with
+the original red/development records preserved. Independent final review found
+this P1 addressed and no further blocking finding. The full final-code check follows.
+
+The original idle service was updated from PID14660 to8324 after matching health,
+installation, data directory and process identity. Restart preserved business JSON,
+and each store remains structurally equal to the batch-start baseline:5 video
+projects,1 empty design project,Review r6/settings,0 active jobs. Final real Edge
+catalog details/source preview are ready. Workspace/dialog scroll widths fit
+1280/758px,390/358px and320/288px viewports/dialogs, with zero page errors or API
+writes (template_detail is a read-only POST). Both business files remain byte-for-
+byte unchanged by live inspection. This is not authenticated DSH/native Qt acceptance.
+The full run after the secondary-document patch recorded 859 total / 843 passed /
+2 failed / 14 skipped. A28 PNG capture failed again. The other failure was the
+workspace UI's final pageerror assertion: one 'Failed to fetch'. That unchanged
+legacy fixture had deleted its own directory and captured no stack; it cannot be
+reconstructed from the message alone. Workspace browser checks now record full
+error stacks, failed requests and console locations, keep failed data, use the
+canonical browser launcher and put screenshots in the external evidence directory.
+A diagnostic focused run passed 2/2 with no failed requests or page errors; this is
+not proof of a fix. A deterministic aborted template-detail fetch displayed its
+actual error, retried successfully and caused no unhandled page error or writes
+(1/1). Source review and the next full run must distinguish this from A28.
+
+Final template closing used unchanged product code plus the new diagnostic and
+network-failure tests. Node22.23.5 `npm test` completed **860 tests /846 passed /
+0 failed /14 skipped /0 cancelled** in189.68s (`template-closing-full.log` and
+`template-closing-summary.json`). The skips are the existing13 optional/platform
+cases plus Windows file-symlink EPERM; junction checks actually ran. Build and
+architecture passed afterward:111 modules,567 imports,0 cycles/violations;
+package/lock remained unchanged. This executed green regression supersedes neither
+the retained red logs nor the unresolved causes of A28 and workspace Failed to fetch.
+The final workspace recorder adds per-frame rejection stacks/URLs and operation
+phases without preventing browser errors, changing assertions, waiting or retrying.
+
+A28's additional bounded diagnosis made no final product/test changes. Retained
+HTML captured37/38 with the default browser surface versus38/38 without that flag;
+an unmatched native-viewport probe captured2/24 versus24/24, but setting EAC's actual
+1280x720/DPR1 viewport made both probes16/16. The differing conditions cannot prove
+a shared root cause or justify changing production flags. All23 failures and invalid
+runs are retained in `a28-final/bounded-diagnosis.md`; no A28 repair is claimed.
+
+The existing final real-Edge read-only acceptance remains current because no
+product source changed afterward. Health still identifies PID8324/instance
+4613fd7f-15d9-4a26-bafe-21e73bcad133;5 video projects,1 empty design project,
+Review r6/settings and business JSON are preserved. Cloud permission/quality,
+authenticated DSH/native Qt and new-commit CI remain separate acceptance items.
 ## Retained failures and diagnostic limits
 
 - **A28, unresolved:** first closing Node 22 failed two-slide captureScreenshot without a format label;

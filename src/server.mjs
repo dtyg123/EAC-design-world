@@ -53,14 +53,14 @@ async function body(request) {
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-      if (size > 6 * 1024 * 1024) throw new Error('请求体过大');
+    if (size > 6 * 1024 * 1024) throw new Error('请求体过大');
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
 // Only these read-oriented tools are exposed over the generic HTTP mapping; mutations keep
 // their dedicated endpoints so method and status semantics stay explicit.
-const exposedTools = new Set(['template_read', 'library_read', 'library_list']);
+const exposedTools = new Set(['template_read', 'template_detail', 'library_read', 'library_list']);
 async function serveUntrusted(request, response, file, kind, origin) {
   const info = await stat(file).catch(() => null);
   if (!info?.isFile()) { response.writeHead(404); response.end(); return; }
@@ -74,15 +74,16 @@ async function serveUntrusted(request, response, file, kind, origin) {
   if (request.method === 'HEAD') { response.end(); return; }
   createReadStream(file).pipe(response);
 }
-async function serveArtifact(request, response, file, { preview, origin, assetBase }) {
+async function serveArtifact(request, response, file, { preview, origin, assetBase, resourceBase }) {
   const info = await stat(file.path).catch(() => null);
   if (!info?.isFile()) { response.writeHead(404); response.end(); return; }
   const extension = extname(file.path).toLowerCase();
   const type = mime[extension] || 'application/octet-stream';
   const headers = { 'content-type': type, 'content-length': info.size, 'x-content-type-options': 'nosniff' };
   if (preview) {
-    headers['content-security-policy'] = previewCsp(file.kind, origin, assetBase);
+    headers['content-security-policy'] = previewCsp(file.kind, origin, assetBase, { resourceBase });
     headers['cache-control'] = 'no-store';
+    if (resourceBase) headers['access-control-allow-origin'] = '*';
   } else {
     const fallback = file.name.replace(/[^A-Za-z0-9._-]+/g, '_');
     headers['content-disposition'] = `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(file.name)}`;
@@ -178,6 +179,11 @@ export async function startServer({ engine: suppliedEngine, port = Number(proces
           if (request.method === 'GET') return json(response, 200, await engine.handle('composer_get', { sessionId: url.searchParams.get('sessionId') ?? undefined }));
         }
         if (url.pathname === '/api/library' && request.method === 'GET') return json(response, 200, await engine.library());
+        if (['/api/design/template-copies', '/api/design/template-packages'].includes(url.pathname)) {
+          if (request.method !== 'POST') return json(response, 405, { error: '模板操作仅支持 POST' });
+          return json(response, url.pathname.endsWith('template-copies') ? 201 : 200,
+            await engine.handle(url.pathname.endsWith('template-copies') ? 'design_template_create' : 'template_package', await body(request)));
+        }
         if (url.pathname === '/api/design/projects' && request.method === 'POST') return json(response, 201, await engine.handle('design_project_create', await body(request)));
         if (url.pathname === '/api/design/artifacts' && request.method === 'POST') return json(response, 201, await engine.handle('design_artifact_save', await body(request)));
         if (url.pathname === '/api/design/state' && request.method === 'GET') return json(response, 200, await engine.handle('design_state', { sessionId: url.searchParams.get('sessionId') ?? undefined }));
@@ -214,6 +220,11 @@ export async function startServer({ engine: suppliedEngine, port = Number(proces
           if (action === 'content') return json(response, 200, await engine.designStore.readContent(id, revision ? Number(revision) : undefined));
           const file = engine.designStore.fileFor(id, revision ? Number(revision) : undefined);
           if (action === 'preview') {
+            if (file.resourceContext) {
+              const target = `/design-preview/${encodeURIComponent(id)}/${file.revision}/${file.resourceContext.entry.split('/').map(encodeURIComponent).join('/')}`;
+              response.writeHead(302, { location: target, 'cache-control': 'no-store' });
+              response.end(); return;
+            }
             const project = engine.designStore.project(file.projectId);
             const template = getTemplates().find(item => item.id === project.templateId && ['motion-web', 'onetake'].includes(item.source));
             const assetBase = template ? origin : undefined;
@@ -315,6 +326,17 @@ export async function startServer({ engine: suppliedEngine, port = Number(proces
           return json(response, 200, await engine.handle(jobMatch[2] ? 'job_cancel' : 'job_status', { jobId: jobMatch[1] }));
         }
         return json(response, 404, { error: '接口不存在' });
+      }
+      if (url.pathname.startsWith('/design-preview/')) {
+        if (!['GET', 'HEAD'].includes(request.method)) return json(response, 405, { error: '资源预览仅支持 GET / HEAD' });
+        const match = /^\/design-preview\/([^/]+)\/([1-9]\d*)\/(.+)$/.exec(url.pathname);
+        if (!match) return json(response, 404, { error: '资源预览不存在' });
+        const id = decodeURIComponent(match[1]), revision = Number(match[2]), path = decodeURIComponent(match[3]);
+        const entry = engine.designStore.fileFor(id, revision);
+        if (!entry.resourceContext) return json(response, 404, { error: '此修订没有资源包' });
+        const file = path === entry.resourceContext.entry ? entry : await engine.designStore.resourceFile(id, revision, path);
+        const resourceBase = new URL(`/design-preview/${encodeURIComponent(id)}/${revision}/`, origin).href;
+        return await serveArtifact(request, response, file, { preview: true, origin, assetBase: resourceBase, resourceBase });
       }
       if (url.pathname.startsWith('/vendor/')) {
         const vendor = await realpath(join(ROOT, 'vendor'));

@@ -12,7 +12,7 @@ export const name = 'eac-design-world';
 export const version = VERSION;
 export const inject = ['tools', 'systemPrompt'];
 
-const reads = new Set(['status', 'project_get', 'job_status', 'template_read', 'library_read', 'library_list', 'library', 'design_state', 'motion_images', 'composer_get']);
+const reads = new Set(['status', 'project_get', 'job_status', 'template_read', 'template_detail', 'library_read', 'library_list', 'library', 'design_state', 'motion_images', 'composer_get']);
 
 async function assertPortAvailable(port) {
   await new Promise((accept, reject) => {
@@ -87,6 +87,9 @@ export function createRemoteEngine(url, request = fetch) {
         job_status: [job, 'GET'],
         job_cancel: [`${job}/cancel`, 'POST'],
         template_read: ['/api/tools/template_read', 'POST'],
+        template_detail: ['/api/tools/template_detail', 'POST'],
+        design_template_create: ['/api/design/template-copies', 'POST'],
+        template_package: ['/api/design/template-packages', 'POST'],
         library_read: ['/api/tools/library_read', 'POST'],
         library_list: ['/api/tools/library_list', 'POST'],
         library: ['/api/library', 'GET'],

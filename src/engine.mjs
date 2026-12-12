@@ -23,6 +23,7 @@ import { discardVideoGeneration, generateVideoCandidate, prepareVideoGeneration,
 import { modelCatalogConfig, modelCatalogView, refreshModelCatalog } from './generation-models.mjs';
 import { discardVoiceCandidate, generateVoiceCandidate, prepareCloudVoice, cloudVoiceStatus, validateVoiceSettings, verifyVoiceCandidate } from './speech-generation.mjs';
 import { createMotionGuide, motionGuideView, reuseMotionGuide } from './motion-guide.mjs';
+import { templateDetail, createTemplateCopy, templatePackageOperation } from './template-workflow.mjs';
 import { prepareShotPlan, planFingerprint, renderFingerprint, readProductionBoard,
   assembleShotPlan, requireProductionTimeline, reviewProduction } from './production.mjs';
 
@@ -408,6 +409,13 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
         falOptions: falGenerationOptions, onRemote: async remote => { job.remote = remote; await updateProgress(job, Math.min(0.95, remote.progress / 100), `图像生成：${remote.status}`); } }); }
       finally { await discardImageReference(job); }
     }
+    if (job.type === 'render-template' && params.artifactId !== undefined) {
+      const { renderTemplate } = await import('./render-template.mjs');
+      return renderTemplate({ designSource: { store: designStore, id: params.artifactId, revision: params.revision },
+        width: params.width, height: params.height, duration: params.duration, fps: params.fps, scale: params.scale,
+        outputPath: await jobOutput(job, `source-v${params.revision}.mp4`), signal,
+        onProgress: n => { void updateProgress(job, n, '源码动效逐帧渲染'); } });
+    }
     if (job.type === 'render-motion') {
       const source = await designStore.readContent(params.artifactId, params.revision);
       if (source.projectId !== job.projectId) throw new Error('动效文件不属于此设计项目');
@@ -544,7 +552,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
       }
       case 'render-template': {
         const { renderTemplate } = await import('./render-template.mjs');
-        return renderTemplate({ ...params, templateId: params.templateId || project.templateId, outputPath: await jobOutput(job, 'template-preview.mp4'), signal,
+        return renderTemplate({ ...params, designSource: undefined, templateId: params.templateId || project.templateId, outputPath: await jobOutput(job, 'template-preview.mp4'), signal,
           onProgress: (n) => { void updateProgress(job, n, '逐帧渲染'); } });
       }
       case 'produce': {
@@ -740,6 +748,101 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
       sourceLibraries: { 'video-shotcraft': shotcraftLibraryInfo() },
     };
   }
+  async function templateMaterial(id) {
+    const template = await resolveTemplate(id);
+    const shotcraft = await readShotcraftLibraryItem({ kind: 'template', id });
+    if (shotcraft) return { ...template, ...shotcraft, name: template.name };
+    const motion = await readMotionLibraryItem({ kind: 'template', id });
+    if (motion) return { ...template, ...motion, name: template.name };
+    if (id.startsWith('od-')) {
+      const { readLibraryItem } = await loadLibrary();
+      const item = await readLibraryItem({ kind: 'template', id });
+      if (!item) throw new Error('模板条目不存在');
+      return { ...template, ...item, name: template.name };
+    }
+    return { ...template, kind: 'motion' };
+  }
+  const templateContext = { store: designStore, root: ROOT, readCatalog: templateMaterial };
+  const templateTasks = new Set();
+  function templateTask(run) {
+    const task = run();
+    templateTasks.add(task);
+    task.finally(() => templateTasks.delete(task)).catch(() => {});
+    return task;
+  }
+  async function submitJob(args) {
+    if (typeof maintenanceMode === 'function' ? maintenanceMode() : maintenanceMode) throw new Error('插件正在更新或重载，完成维护后才能提交制作任务');
+    if (!jobTypes.has(args.type)) throw new Error('未知任务类型');
+    const savedTemplate = args.type === 'render-template' && args.params?.artifactId !== undefined;
+    const project = savedTemplate || ['render-motion', 'image-generate'].includes(args.type) ? designStore.project(args.projectId) : store.project(args.projectId);
+    if (args.type === 'image-generate') {
+      if (project.kind !== 'motion') throw new Error('请选择动效设计项目');
+      args = { ...args, params: prepareImageGeneration(args.params, store.state.settings) };
+    }
+    if (args.type === 'video-generate') args = { ...args, params: prepareVideoGeneration(args.params, store.state.settings) };
+    if (args.type === 'voice') {
+      if (args.params?.provider !== undefined && !['local', 'fal'].includes(args.params.provider)) throw new Error('配音服务须为 local 或 fal');
+      if (args.params?.provider === 'fal') args = { ...args, params: prepareCloudVoice(args.params, store.state.settings) };
+    }
+    if (args.type === 'timeline-media') {
+      const asset = project.assets.find(item => item.id === args.params?.assetId);
+      if (!asset) throw new Error('请选择项目内素材');
+      const { timelineMediaIdentity } = await import('./media/timeline-media.mjs');
+      const identity = await timelineMediaIdentity(asset);
+      const pending = store.state.jobs.find(item => item.projectId === project.id && item.type === 'timeline-media' && item.params.assetId === asset.id && item.params.sourceIdentity === identity && ['queued', 'running'].includes(item.status));
+      if (pending) return structuredClone(pending);
+      args = { ...args, params: { assetId: asset.id, sourceIdentity: identity } };
+    }
+    if (savedTemplate) {
+      if (project.kind !== 'motion') throw new Error('请选择动效设计项目');
+      if (!Number.isInteger(args.params.revision) || args.params.revision < 1) throw new Error('导出必须指定已保存的源码修订号');
+      if (![args.params.width, args.params.height].every(value => Number.isInteger(value) && value >= 16 && value <= 4096)) throw new Error('源码动效画幅宽高必须为 16 至 4096 的整数');
+      const source = await designStore.readContent(args.params.artifactId, args.params.revision);
+      if (source.projectId !== project.id) throw new Error('源码文件不属于此设计项目');
+      if (source.kind !== 'html') throw new Error('源码动效导出需要 HTML 文件');
+    }
+    if (args.type === 'render-motion') {
+      if (project.kind !== 'motion') throw new Error('请选择动效设计项目');
+      if (!Number.isInteger(args.params?.revision) || args.params.revision < 1) throw new Error('导出必须指定已保存的动效修订号');
+      const source = await designStore.readContent(args.params.artifactId, args.params.revision);
+      if (source.projectId !== project.id) throw new Error('动效文件不属于此设计项目');
+      motionFromHtml(source.content, { canonical: true });
+    }
+    if (args.type === 'render') {
+      requireProductionTimeline(project);
+      if (args.params?.revision !== undefined && (!Number.isInteger(args.params.revision) || args.params.revision !== project.revision)) {
+        throw new Error('时间线修订已变化，请保存并刷新后导出');
+      }
+    }
+    if (args.type === 'produce' && project.production) throw new Error('分镜项目请按已确认的方案生成时间线，再分别提交旁白、配乐与渲染任务');
+    if (savedTemplate && (closed || (typeof maintenanceMode === 'function' ? maintenanceMode() : maintenanceMode))) throw new Error('EAC 服务已关闭或正在维护');
+    if (store.state.jobs.filter((j) => ['queued', 'running'].includes(j.status)).length >= 30) throw new Error('任务队列已满');
+    const job = { id: randomUUID(), projectId: args.projectId, type: args.type, params: structuredClone(args.params || {}), status: 'queued', progress: 0, createdAt: new Date().toISOString() };
+    const input = job.type === 'image-generate' ? job.params.referenceImage : undefined;
+    const submission = input !== undefined ? Promise.withResolvers() : null;
+    if (submission) imageSubmissions.add(submission.promise);
+    try {
+      if (submission) {
+        delete job.params.referenceImage;
+        try { job.params.reference = await stageImageReference(input, imageReferencePath(job)); }
+        catch (error) { await rm(imageReferencePath(job), { force: true }); throw error; }
+        // Staging yields: concurrent requests, close or maintenance may have changed admission.
+        if (closed || (typeof maintenanceMode === 'function' ? maintenanceMode() : maintenanceMode)) {
+          await discardImageReference(job); throw new Error('EAC 服务已关闭或正在维护，请稍后重新提交');
+        }
+        if (store.state.jobs.filter(item => ['queued', 'running'].includes(item.status)).length >= 30) {
+          await discardImageReference(job); throw new Error('任务队列已满');
+        }
+      }
+      store.state.jobs.unshift(job);
+      try { await store.save(); }
+      catch (error) { await discardImageReference(job); throw error; }
+      schedule();
+      return structuredClone(job);
+    } finally {
+      if (submission) { submission.resolve(); imageSubmissions.delete(submission.promise); }
+    }
+  }
   async function updateTimeline(args, reviewCommit, validateOnly = false) {
     if (!Array.isArray(args.clips) || args.clips.length > 128 || !Number.isInteger(args.revision)) throw new Error('请提供最多 128 个 clips 与当前 revision');
     const project = store.project(args.projectId);
@@ -890,7 +993,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
       } catch { return false; }
     },
     async handle(name, args = {}) {
-      if (closed && !['status', 'project_get', 'job_status', 'template_read', 'library_read', 'library_list', 'library', 'design_state', 'composer_get'].includes(name)) throw new Error('EAC 服务已关闭');
+      if (closed && !['status', 'project_get', 'job_status', 'template_read', 'template_detail', 'library_read', 'library_list', 'library', 'design_state', 'composer_get'].includes(name)) throw new Error('EAC 服务已关闭');
       switch (name) {
         case 'status': return engine.state();
         case 'generation_models': {
@@ -1147,69 +1250,8 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
           return view();
         }
         case 'timeline_update': return updateTimeline(args);
-        case 'job_submit': {
-          if (typeof maintenanceMode === 'function' ? maintenanceMode() : maintenanceMode) throw new Error('插件正在更新或重载，完成维护后才能提交制作任务');
-          if (!jobTypes.has(args.type)) throw new Error('未知任务类型');
-          const project = ['render-motion', 'image-generate'].includes(args.type) ? designStore.project(args.projectId) : store.project(args.projectId);
-          if (args.type === 'image-generate') {
-            if (project.kind !== 'motion') throw new Error('请选择动效设计项目');
-            args = { ...args, params: prepareImageGeneration(args.params, store.state.settings) };
-          }
-          if (args.type === 'video-generate') args = { ...args, params: prepareVideoGeneration(args.params, store.state.settings) };
-          if (args.type === 'voice') {
-            if (args.params?.provider !== undefined && !['local', 'fal'].includes(args.params.provider)) throw new Error('配音服务须为 local 或 fal');
-            if (args.params?.provider === 'fal') args = { ...args, params: prepareCloudVoice(args.params, store.state.settings) };
-          }
-          if (args.type === 'timeline-media') {
-            const asset = project.assets.find(item => item.id === args.params?.assetId);
-            if (!asset) throw new Error('请选择项目内素材');
-            const { timelineMediaIdentity } = await import('./media/timeline-media.mjs');
-            const identity = await timelineMediaIdentity(asset);
-            const pending = store.state.jobs.find(item => item.projectId === project.id && item.type === 'timeline-media' && item.params.assetId === asset.id && item.params.sourceIdentity === identity && ['queued', 'running'].includes(item.status));
-            if (pending) return structuredClone(pending);
-            args = { ...args, params: { assetId: asset.id, sourceIdentity: identity } };
-          }
-          if (args.type === 'render-motion') {
-            if (project.kind !== 'motion') throw new Error('请选择动效设计项目');
-            if (!Number.isInteger(args.params?.revision) || args.params.revision < 1) throw new Error('导出必须指定已保存的动效修订号');
-            const source = await designStore.readContent(args.params.artifactId, args.params.revision);
-            if (source.projectId !== project.id) throw new Error('动效文件不属于此设计项目');
-            motionFromHtml(source.content, { canonical: true });
-          }
-          if (args.type === 'render') {
-            requireProductionTimeline(project);
-            if (args.params?.revision !== undefined && (!Number.isInteger(args.params.revision) || args.params.revision !== project.revision)) {
-              throw new Error('时间线修订已变化，请保存并刷新后导出');
-            }
-          }
-          if (args.type === 'produce' && project.production) throw new Error('分镜项目请按已确认的方案生成时间线，再分别提交旁白、配乐与渲染任务');
-          if (store.state.jobs.filter((j) => ['queued', 'running'].includes(j.status)).length >= 30) throw new Error('任务队列已满');
-          const job = { id: randomUUID(), projectId: args.projectId, type: args.type, params: structuredClone(args.params || {}), status: 'queued', progress: 0, createdAt: new Date().toISOString() };
-          const input = job.type === 'image-generate' ? job.params.referenceImage : undefined;
-          const submission = input !== undefined ? Promise.withResolvers() : null;
-          if (submission) imageSubmissions.add(submission.promise);
-          try {
-            if (submission) {
-              delete job.params.referenceImage;
-              try { job.params.reference = await stageImageReference(input, imageReferencePath(job)); }
-              catch (error) { await rm(imageReferencePath(job), { force: true }); throw error; }
-              // Staging yields: concurrent requests, close or maintenance may have changed admission.
-              if (closed || (typeof maintenanceMode === 'function' ? maintenanceMode() : maintenanceMode)) {
-                await discardImageReference(job); throw new Error('EAC 服务已关闭或正在维护，请稍后重新提交');
-              }
-              if (store.state.jobs.filter(item => ['queued', 'running'].includes(item.status)).length >= 30) {
-                await discardImageReference(job); throw new Error('任务队列已满');
-              }
-            }
-            store.state.jobs.unshift(job);
-            try { await store.save(); }
-            catch (error) { await discardImageReference(job); throw error; }
-            schedule();
-            return structuredClone(job);
-          } finally {
-            if (submission) { submission.resolve(); imageSubmissions.delete(submission.promise); }
-          }
-        }
+        case 'job_submit': return args.type === 'render-template' && args.params?.artifactId !== undefined
+          ? templateTask(() => submitJob(args)) : submitJob(args);
         case 'job_status': {
           const job = store.state.jobs.find((j) => j.id === args.jobId);
           if (!job) throw new Error('任务不存在');
@@ -1245,7 +1287,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
           const all = Object.values(collections).flat();
           const pool = args.kind && collections[args.kind] ? collections[args.kind] : args.kind ? all.filter(item => item.kind === args.kind) : all;
           const query = String(args.query || '').toLowerCase();
-          const filtered = pool.filter(item => `${item.id} ${item.name || item.title} ${item.source || ''} ${item.description} ${item.category || ''} ${item.recipe || ''} ${item.use || ''} ${item.energy || ''} ${item.recommendedUse || ''} ${(item.tags || []).join(' ')}`.toLowerCase().includes(query));
+          const filtered = pool.filter(item => `${item.id} ${item.name || item.title} ${item.source || ''} ${item.description} ${item.category || ''} ${item.recipe || ''} ${item.use || ''} ${item.energy || ''} ${item.recommendedUse || ''} ${item.brand || ''} ${item.format || ''} ${item.aspect || ''} ${item.width && item.height ? `${item.width}x${item.height}` : ''} ${(item.tags || []).join(' ')}`.toLowerCase().includes(query));
           const limit = Number.isInteger(args.limit) ? Math.max(1, Math.min(200, args.limit)) : 50;
           return { total: filtered.length, items: filtered.slice(0, limit).map(item => ({ id: item.id, name: item.name || item.title, kind: item.kind || 'motion', description: item.description, runtime: item.status || item.runtime, license: item.license, source: item.source, renderable: item.renderable ?? null, requirements: item.requirements ?? [],
             category: item.category, recipe: item.recipe, recommended: item.recommended, recommendedUse: item.recommendedUse,
@@ -1276,6 +1318,9 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
           }
           return item;
         }
+        case 'template_detail': return templateDetail(args, templateContext);
+        case 'design_template_create': return templateTask(() => createTemplateCopy(args, templateContext));
+        case 'template_package': return templatePackageOperation(args, templateContext);
         case 'design_project_create': return designStore.createProject(args);
         case 'design_artifact_save': return designStore.saveArtifact(args);
         case 'design_state': return designStore.state(args.sessionId);
@@ -1332,6 +1377,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
           await Promise.allSettled([...catalogTasks]);
           await Promise.allSettled([...uploadControllers.keys()]);
           await pumpTask;
+          await Promise.allSettled([...templateTasks]);
           for (const job of store.state.jobs) if (job.type === 'image-generate') await discardImageReference(job);
           await designStore.flush();
           await store.save();

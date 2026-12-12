@@ -1,6 +1,12 @@
 const object = (properties = {}, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const text = (description) => ({ type: 'string', description });
 const number = (description) => ({ type: 'number', description });
+const templateSource = object({
+  type: { type: 'string', enum: ['catalog', 'artifact', 'package'] },
+  templateId: text('目录模板 ID'), artifactId: text('已保存成品 ID'),
+  revision: { type: 'integer', minimum: 1 }, digest: text('template_detail 返回的来源摘要；目录或成品创建必填'),
+  package: { type: 'object', description: '完整 eac-template-package/v1 JSON；不接受磁盘路径或远程地址', additionalProperties: true },
+}, ['type']);
 
 export const toolDefinitions = [
   { name: 'status', description: '读取 EAC 制作能力、模板、项目和任务的真实状态。先检查依赖，禁止把不可用能力宣称为已完成。', inputSchema: object() },
@@ -62,7 +68,7 @@ export const toolDefinitions = [
     provider: { type: 'string', enum: ['pexels', 'pixabay', 'jamendo', 'commons'], description: '可选，指定素材源' },
     perPage: number('每页数量 1-24，默认 12')
   }, ['query', 'kind']) },
-  { name: 'job_submit', description: '执行真实制作任务并返回 job ID。类型：record-browser、record-desktop、analyze、beats、transcribe、rough-cut、captions、voice、compose、render、render-template、render-motion、image-generate、video-generate、produce、grade-preview、scopes、stock-download、export。transcribe 生成带时间戳的本地转录和 SRT；rough-cut 提议去除停顿；captions 用 assetId 将转录映射到时间线并烧录字幕。produce 串起录制/导入、配音、配乐、剪辑与质检。grade-preview 生成调色前后对比帧与统计护栏，供视觉审查迭代。scopes 生成波形+矢量示波器图（默认用最近成片）。beats 分析配乐节拍（卡点剪辑依据）。stock-download 下载网络素材/配乐并导入项目（setAsMusic 直接设为配乐）。export 导出剪映草稿/Premiere FCP7 XML/SRT/.cube LUT 供人工续剪。image-generate 为动效设计项目生成图像候选，参数与采纳约束见 motion_images；生成不自动修改工程。video-generate 为视频工程生成候选，参数与采纳约束见 video_generations。voice 默认本地配音；params.provider=fal 使用 Kokoro 云端配音并只生成候选，参数与显式采纳见 voice_generations。轮询 job_status 并检查输出，失败必须报告。', inputSchema: object({
+  { name: 'job_submit', description: '执行真实制作任务并返回 job ID。类型：record-browser、record-desktop、analyze、beats、transcribe、rough-cut、captions、voice、compose、render、render-template、render-motion、image-generate、video-generate、produce、grade-preview、scopes、stock-download、export。transcribe 生成带时间戳的本地转录和 SRT；rough-cut 提议去除停顿；captions 用 assetId 将转录映射到时间线并烧录字幕。produce 串起录制/导入、配音、配乐、剪辑与质检。grade-preview 生成调色前后对比帧与统计护栏，供视觉审查迭代。scopes 生成波形+矢量示波器图（默认用最近成片）。beats 分析配乐节拍（卡点剪辑依据）。stock-download 下载网络素材/配乐并导入项目（setAsMusic 直接设为配乐）。export 导出剪映草稿/Premiere FCP7 XML/SRT/.cube LUT 供人工续剪。image-generate 为动效设计项目生成图像候选，参数与采纳约束见 motion_images；生成不自动修改工程。video-generate 为视频工程生成候选，参数与采纳约束见 video_generations。voice 默认本地配音；params.provider=fal 使用 Kokoro 云端配音并只生成候选，参数与显式采纳见 voice_generations。render-template 可固定动效设计的源码版本：projectId 为设计项目，params={artifactId,revision,width,height,duration?,fps?}，画幅为 16 至 4096 整数；HTML 必须支持逐帧时间控制，资源只读取该修订。原视频工程 templateId/htmlPath 用法保持。轮询 job_status 并检查输出，失败必须报告。', inputSchema: object({
     projectId: text('项目 ID'), type: text('任务类型'), params: { type: 'object', additionalProperties: true }
   }, ['projectId', 'type']) },
   { name: 'job_status', description: '读取制作任务的进度、错误与真实输出。completed 不代表艺术质量达标；继续检查 contact sheet 与 QA。', inputSchema: object({ jobId: text('任务 ID') }, ['jobId']) },
@@ -75,6 +81,18 @@ export const toolDefinitions = [
     id: text('条目 ID'), source: { type: 'boolean', description: 'true 读取源文件，默认读取说明' },
     resource: text('Shotcraft 或可选 Motion Web / Onetake 的相对参考文档或库文件路径；从条目的 resources 列表选取')
   }, ['kind', 'id']) },
+  { name: 'template_detail', description: '读取真实模板详情、制作指南、复现提示材料、来源许可和独立复制能力。templateId 与 artifactId 二选一；成品必须指定固定 revision。只读，不创建项目、运行生成器或把普通 HTML 转为图层。返回 source 摘要供显式独立创建或分享固定版本。', inputSchema: object({
+    templateId: text('目录模板 ID，与 artifactId 二选一'), artifactId: text('已保存设计成品 ID'), revision: { type: 'integer', minimum: 1 },
+  }) },
+  { name: 'design_template_create', description: '从固定模板详情、成品修订或已检查的 EAC 模板包一次创建独立项目和 r1 文件；mode 必须由真实 capabilities 选择。native 为可编辑 EAC 图层，source 为自包含源码，reference 为待制作的参考简报。不继承任务、输出或源工程身份，不修改原工程；来源改变或写盘失败则拒绝且不发布半成品。', inputSchema: object({
+    source: templateSource, mode: { type: 'string', enum: ['native', 'source', 'reference'] },
+    title: { type: 'string', minLength: 1, maxLength: 160 }, brief: { type: 'string', maxLength: 8000 }, sessionId: text('可选会话 ID'),
+  }, ['source', 'mode', 'title']) },
+  { name: 'template_package', description: '检查或导出有界 EAC 模板 JSON 包 eac-template-package/v1；不会创建项目。inspect 校验文件路径、字节、SHA-256、自包含依赖及逐项许可。export 固定 source，不包含未保存草稿；自有成品需要用户明确声明全部文件的分享许可，不能重许可目录来源。无网络下载、安装、解压或执行，不承诺 HyperFrames ZIP 兼容。', inputSchema: object({
+    action: { type: 'string', enum: ['inspect', 'export'] }, source: templateSource,
+    package: { type: 'object', additionalProperties: true },
+    license: object({ name: { type: 'string', minLength: 1, maxLength: 200 }, author: text('署名'), url: text('许可链接'), redistributable: { const: true, type: 'boolean' } }, ['name', 'redistributable']),
+  }, ['action']) },
   { name: 'design_project_create', description: '创建设计项目（website、deck、document、image、motion），持久化保存标题、简报、模板与设计系统选择。设计成品是 HTML/SVG/Markdown 文本，通过 design_artifact_save 保存为不可变修订。', inputSchema: object({
     title: text('项目名称'), brief: text('设计简报'), kind: { type: 'string', enum: ['website', 'deck', 'document', 'image', 'motion'], description: '设计类型' },
     templateId: text('模板 ID'), designSystemId: text('设计系统 ID'), sessionId: text('会话 ID')

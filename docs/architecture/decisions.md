@@ -453,3 +453,33 @@ recorded in progress.md; full success does not reclassify historical A28.
   13 direct saves and one independent review update. Settings/jobs/composer and
   ordinary creation retain their live objects while a guide writes. Their old
   failure/close semantics remain B14/B15; this is no claim of a global transaction fix.
+
+## ADR-030 — Copy fixed template material through the design authority
+
+- Details describe separate native, self-contained source and reference-brief
+  capabilities. Production guides and recreation prompts retain their actual type;
+  missing dependencies and rights remain explicit. Existing library adapters keep
+  ownership, and ordinary HTML is not converted into visual motion layers.
+- Explicit copies use a source digest or a validated EAC package, new project and
+  artifact IDs and r1. DesignStore stages private candidates and publishes only
+  after successful manifest replacement, through its existing mutation authority.
+  Reject browser-side create-empty-project then save-source sequencing.
+- Resources belong to selected immutable revisions and exact manifest paths.
+  Preview and design exports scope resource requests to that package while keeping
+  opaque origins, blocked API fetch and existing origin policy. Do not expose an
+  installation directory or relax API CORS for `Origin: null`.
+- Share `eac-template-package/v1` JSON with bounded files, hashes, explicit per-file
+  rights, attribution and static closure checks. Reject ZIP compatibility claims,
+  remote dependency fetching, blanket relicensing and executable import hooks.
+  Dynamic-source refusal and crash orphan recovery remain explicit limitations.
+- Contract and acceptance boundaries: [template workflow](template-workflow.md).
+- Saved-source motion uses the existing render-template job with an internal
+  DesignStore identity and explicit revision/frame size. Private manifest byte
+  snapshots, redirect refusal, opaque CSP on every resource/document response,
+  separate WebSocket refusal and the existing time-control/QA/cancel
+  path keep source adaptation separate from native-layer editing. No static-page
+  video fallback or external runtime installation is introduced.
+- Canonical native packages attach EAC runtime AGPL text, notices and corresponding
+  source while recording composition/assets separately. Copy/edit/re-export cannot
+  relicense that runtime with a blanket user declaration. Scanner checks remain
+  conservative; preview and export isolation are mandatory.

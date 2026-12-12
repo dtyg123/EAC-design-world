@@ -323,6 +323,7 @@ test('remote proxy maps every engine operation and preserves HTTP failures', asy
     ['POST', '/api/projects/p/review/agent'], ['POST', '/api/projects/p/color'], ['POST', '/api/stock/search'],
     ['POST', '/api/jobs'], ['GET', '/api/jobs/j'], ['POST', '/api/jobs/j/cancel'],
     ['POST', '/api/tools/template_read'], ['POST', '/api/tools/library_read'],
+    ['POST', '/api/tools/template_detail'], ['POST', '/api/design/template-copies'], ['POST', '/api/design/template-packages'],
     ['POST', '/api/design/projects'], ['POST', '/api/design/artifacts'], ['GET', '/api/design/state'],
     ['POST', '/api/design/projects/p/motion'],
     ['GET', '/api/design/projects/p/images'],

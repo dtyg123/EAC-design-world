@@ -15,6 +15,9 @@ flowchart TD
   Engine --> Media[Media execution / external processes]
   Engine --> Catalog[Template and source-library indexes]
   Engine --> Guide[Motion.md snapshots and independent plan reuse]
+  Engine --> Templates[Template details, fixed material and independent copies]
+  Templates --> Packages[Bounded EAC packages and static closure]
+  Templates --> Design
   Engine --> Motion[Pure clip-motion contract]
   Engine --> Composition[Pure editable-motion document]
   Engine --> Images[Image provider requests and candidate validation]
@@ -91,6 +94,15 @@ flowchart TD
   changes the video. Source thumbnail/waveform jobs reuse the existing queue/runner.
   UI keeps selection, reply text and proposal preview state only; [contract](timeline-review.md).
 - Design: engine design operations delegate to DesignStore's immutable revisions.
+  Template details and packages are read-only engine operations; explicit independent
+  copies stage a complete new project/r1 and publish after manifest replacement.
+  Fixed resource contexts use manifest-scoped preview/export URLs and per-file hashes.
+  Original guides/prompts and source licenses stay distinct; [contract](template-workflow.md).
+  Saved source motion uses the existing render-template queue with an internal
+  DesignStore source and pinned revision. Its private server snapshots verified
+  manifest bytes, denies redirects and other routes, and retains opaque CSP.
+  Source must implement __ready=true and __seek(t); visual-native motion stays
+  on render-motion. Package license declarations never replace EAC runtime rights.
   Content/preview/export adapters use the selected revision and its typed path.
   Session filtering is a convenience view, not an authorization boundary. Image
   candidate batches remain in the existing Store job results; the engine validates
