@@ -5,7 +5,10 @@ export const FAL_BASE = 'https://queue.fal.run';
 export const isFalBase = base => base === FAL_BASE;
 export const falProfiles = Object.freeze({
   'fal-ai/flux/schnell': { kind: 'image' },
+  'openai/gpt-image-2/edit': { kind: 'image', edits: true, requiresReference: true, maxReferences: 16, counts: [1], sizes: [] },
   'fal-ai/wan-25-preview/text-to-video': { kind: 'video', seconds: [5, 10], sizes: ['720p-16:9', '720p-9:16'] },
+  'fal-ai/wan-25-preview/image-to-video': { kind: 'video', requiresReference: true, maxReferences: 1,
+    seconds: [5, 10], sizes: [], resolutions: ['480p', '720p', '1080p'] },
 });
 export function falProfile(model, kind) {
   const profile = falProfiles[model];
@@ -36,12 +39,29 @@ export async function falJson(url, { request = fetch, signal, key, body, limit =
 }
 
 // Model-specific input is explicit. A catalog entry is not an inference schema.
-export function falInput(kind, params) {
-  if (!falProfile(params.model, kind)) throw new FalError('此 fal 模型尚未适配参数，请选择标有已适配的模型');
+export function falInput(kind, params, { images } = {}) {
+  const profile = falProfile(params.model, kind);
+  if (!profile) throw new FalError('此 fal 模型尚未适配参数，请选择标有已适配的模型');
+  if (params.reference !== undefined || params.referenceImage !== undefined || params.referenceImages !== undefined) throw new FalError('参考图必须使用已验证的私有输入');
+  let imageUrls;
+  if (profile.requiresReference) {
+    // Only the adapters supply this internal group after private ownership, hash
+    // and raster decoding checks. Caller params never provide the payload bytes.
+    if (!Array.isArray(images) || !images.length || images.length > profile.maxReferences
+      || images.some(image => !Buffer.isBuffer(image?.bytes) || !image.bytes.length || !['image/png', 'image/jpeg', 'image/webp'].includes(image.mime))) throw new FalError('此 fal 模型需要已验证的参考图');
+    imageUrls = images.map(image => `data:${image.mime};base64,${image.bytes.toString('base64')}`);
+  } else if (params.references !== undefined || (images !== undefined && (!Array.isArray(images) || images.length))) throw new FalError('当前 fal 模型不支持参考图');
+  if (params.model === 'openai/gpt-image-2/edit') {
+    if (params.count !== 1 || params.size !== undefined) throw new FalError('GPT 图像编辑仅支持 1 个候选，不能指定尺寸');
+    return { prompt: params.prompt, image_urls: imageUrls };
+  }
   if (kind === 'image') {
     const [width, height] = params.size.split('x').map(Number);
-    if (params.reference || params.referenceImage) throw new FalError('当前 fal 图像模型仅支持文字生成，尚不支持参考图编辑');
     return { prompt: params.prompt, num_images: params.count, image_size: { width, height }, output_format: 'png' };
+  }
+  if (profile.requiresReference) {
+    if (params.size !== undefined || !profile.seconds.includes(params.seconds) || !profile.resolutions.includes(params.resolution)) throw new FalError('请选择 Wan 图生视频支持的时长与分辨率，不能指定尺寸');
+    return { prompt: params.prompt, image_url: imageUrls[0], duration: String(params.seconds), resolution: params.resolution };
   }
   return { prompt: params.prompt, duration: String(params.seconds), resolution: '720p', aspect_ratio: params.size === '720p-16:9' ? '16:9' : '9:16' };
 }
@@ -70,8 +90,8 @@ export async function runFalQueue({ model, body, key, signal, onRemote = async (
   if (result.error || result.error_type || result.detail) throw new FalError('fal 提供方生成失败，请在提供方查看任务详情');
   return { id, result };
 }
-export async function generateFalMedia({ kind, params, ...options }) {
-  const { id, result } = await runFalQueue({ ...options, model: params.model, body: falInput(kind, params) });
+export async function generateFalMedia({ kind, params, images, ...options }) {
+  const { id, result } = await runFalQueue({ ...options, model: params.model, body: falInput(kind, params, { images }) });
   if (kind === 'image') {
     if (!Array.isArray(result.images) || result.images.length !== params.count) throw new FalError('fal 返回的候选数量与请求不符');
     return { id, images: result.images.map(image => ({ url: falMediaUrl(image?.url).href })) };

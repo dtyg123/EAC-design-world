@@ -24,6 +24,10 @@ flowchart TD
   Images --> Media
   Engine --> Videos[Video provider requests and candidate validation]
   Videos --> Media
+  Engine --> PrivateImages[Private ordered image snapshots]
+  Images --> PrivateImages
+  Videos --> PrivateImages
+  PrivateImages --> Media
   Engine --> Speech[Cloud narration candidates and adoption]
   Speech --> Media
   Speech --> Fal
@@ -108,9 +112,14 @@ flowchart TD
   candidate batches remain in the existing Store job results; the engine validates
   project ownership and bytes before adoption. UI preview changes no artifact;
   explicit add/replace enters normal motion drafts, then saves immutable revisions.
-  Reference edits snapshot draft-image bytes into private job inputs; Store jobs
-  contain their metadata/hash only. The shared media runner validates input/output
-  rasters, terminal states/restart clean inputs, and HTTP cannot serve private inputs.
+  Reference edits and first-frame video share ordered private snapshots; Store jobs
+  contain MIME/length/hash/measured dimensions only. The canonical writer-locked data
+  path preserves configured aliases while the private area rejects input links. The
+  shared media runner validates the whole group and byte-bound decode snapshots.
+  All pending admissions reserve the existing queue; publication follows the Store
+  write and rechecks identity/close. Terminal states follow private cleanup; queued
+  cancellation stays excluded from pumping until cleaned. Restart never resubmits
+  generation, and HTTP cannot serve the private root. [Contract](reference-generation.md).
 - Generation settings: engine model-directory operations own cached IDs in the same
   Store, keyed by modality/destination/credential identity. UI owns connection/model
   drafts and explicit saves; stale responses and failed catalogs cannot change the

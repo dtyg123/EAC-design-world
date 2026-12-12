@@ -12,7 +12,7 @@ Windows: Node 26.7.0, npm 11.19.0, Python 3.12; FFmpeg/FFprobe
 - [OpenMotion public behavior coverage](openmotion-parity.md): explicit current/partial/missing acceptance; no full-parity claim.
 - [Canonical implementations](canonical-implementations.md): what callers reuse.
 - [System map](system-map.md): ownership and dependency rules; [audit inventory](audit-inventory.md): B01–B22.
-- [Decisions](decisions.md): ADR-001–030 and rejected alternatives; [backlog](backlog.md): A01–A44 status/next steps.
+- [Decisions](decisions.md): ADR-001–031 and rejected alternatives; [backlog](backlog.md): A01–A45 status/next steps.
 - [Before/after](before-after.md): observable changes; [Agent trials](agent-trials.md): three fresh plans/four rejection probes.
 
 A15 checked `c05937c` plus caller/test edits later committed as `830003b`; only docs changed afterward.
@@ -1414,6 +1414,112 @@ product source changed afterward. Health still identifies PID8324/instance
 4613fd7f-15d9-4a26-bafe-21e73bcad133;5 video projects,1 empty design project,
 Review r6/settings and business JSON are preserved. Cloud permission/quality,
 authenticated DSH/native Qt and new-commit CI remain separate acceptance items.
+
+## Private ordered references and first-frame video — A45 / ADR-031
+
+The existing image/video queue now accepts reviewed fal GPT edit and Wan2.5 I2V
+profiles. GPT uses1..16 ordered embedded images/count1/no size. Wan requires one
+360..2000 raster and rejects PNG alpha/tRNS; its5/10-second/resolution request
+omits aspect_ratio. Group budgets remain3MiB raw/4MiB base64/16Mi pixels including
+duplicates. Shared private-image-inputs owns normalization, private snapshots,
+byte-bound probe/decode, bounded deadlines, read verification and cleanup/recovery;
+network/keys/Store/jobs stay with existing owners. Compatible edits still send
+one multipart image. No source-repository implementation/runtime was used.
+
+Every pending admission reserves the existing thirty-task queue. New jobs stay
+private until Store's write tail succeeds, with close/maintenance/configuration
+rechecks and timeline-preview deduplication inside that tail. Image/video jobs pin
+provider/model/credential identity. The forms display reviewed controls and ordered
+previews, copy actual draft images, and preserve explicit image/video adoption.
+No automatic generation retry, stable client request identity, retry_save/resume,
+all-provider support or live cloud account/quality acceptance is claimed.
+
+The shared module's first standalone run had two assertion mistakes, retained with
+fixtures. Corrected Node22 actual FFmpeg checks:23 total/22 pass/0 fail/1 file-symlink
+EPERM skip; junction/hardlink tests actually ran. The adapter regression began with
+5 contract failures on the old implementation. First integrated12-case run passed11
+and failed a rotation-fixture prerequisite: FFmpeg's rotate metadata did not create
+a Display Matrix. Explicit input display_rotation generated a real90-degree matrix;
+the original assertion was strengthened with matrix type and all12 passed. No
+production media validator was weakened; both failed logs/fixtures remain archived.
+
+First combined reference check:121 total/116 pass/4 fail/1 skip. One was a real
+terminal-state race: GPT's16-image job exposed completed before its private group
+was removed. Result/status now stay private until cleanup; three deterministic
+paused-cleanup cases cover success/failure/cancel, and queued cancellation remains
+reserved/excluded from pumping until removed. Another failure was the changed
+compatible count error text; the existing1..4 wording is preserved. The two option
+failures came from Playwright1.64.1 resolving a label's option to the enabled select.
+Native disabled/property/:disabled/accessibility and Home/End/arrow selection now
+verify the actual invariant; UI6/6 passed with all draft/layout/payload assertions.
+No waits, retries, skips or weakened errors were introduced to obtain those passes.
+
+Read-only admission review found a new duplicate timeline-media window while a
+private candidate writes; the write-tail recheck restores one job per source.
+A deterministic paused write verifies one ID/one persisted job/unchanged project.
+The combined corrected check passed125 total/124 pass/0 fail/1 skip. It also covers
+key changes during staging/queueing, maintenance/close, failed admission writes,
+private serving denial, actual input/output decode and unchanged prior contracts.
+
+Canonical private paths use the already writer-locked physical data directory.
+A real directory-junction regression failed startup before this correction and
+passed afterward; it also checks interrupted-input recovery and HTTP denial under
+a broad aliased output root. Input-root/job/file link rejection remains intact.
+New direct module/test hooks use physical fixture roots so macOS /var aliases
+cannot bypass ownership checks or make paused-cleanup tests hang.
+
+The new built-workbench test initially read sessionStorage before the existing
+debounced draft persistence followed the already-updated canvas. Its red fixture
+and log are retained; the corrected test waits for that actual draft condition,
+keeping the same full geometry/timing/keyframe assertion. It then passed1/1 through
+real UI/HTTP/queue/media, with ordered duplicate GPT inputs, native Wan first-frame
+payload, explicit image replacement/save and video import. It decoded1024-square
+rasters and1280x720/5s H.264, sought/played video and read real pixels into canvas.
+320/390px layouts and immutable r1/draft names passed; page errors were0. Three
+media GET ERR_ABORTED events remain recorded in its receipt; playback/decode
+checks passed, so this is not a claim of zero browser network events. Only the
+provider Responses are deterministic local fixtures, not paid/live fal inference.
+Final full-suite results and idle original-service update are recorded below.
+
+The earlier template commit2956496's actual CIrun48980041112 failed one resource
+path assertion on both platforms: Windows860 total/846 pass/1 fail/13 skip;
+macOS860/837/1/22. Both compare resourceFile's physical path against an unresolved
+fixture alias. Original CI logs are retained in template-ci-failed.log. A real ancestor junction
+reproduced the old assertion failure while byte/hash/physical identity checks passed.
+The corrected boundary assertion uses the resolved parent and relative containment,
+rejects same-prefix siblings and preserves the exact resource suffix. Its focused
+check passed22 total/21 pass/0 fail/1 existing EPERM skip. Remote acceptance of the
+correction remains unverified until a new commit runs on both platforms.
+The green local template execution never established green remote CI or an A28 repair.
+
+Final reference-batch checks used Node22.23.5 and Edge151.0.4129.101:
+`npm ci` and Vite build passed with unchanged dependency/lock metadata; architecture
+reported112 modules/575 imports/0 cycles/0 violations. `npm test` completed919
+tests:904 passed,0 failed,15 skipped,0 cancelled in213.50s. The15 named skips are
+the13 existing optional/platform cases and two Windows file-symlink EPERM cases;
+junction and hard-link refusal checks ran. Evidence lives outside the repository
+in `eac-template-workflow-2026-12-11T16-29-35-884Z/reference-final-{full.log,summary.json}`.
+All earlier failed logs and concrete failed fixtures remain recorded.
+
+The authorized idle loopback service was updated only after the full regression
+passed. Its installation/data identity was rechecked, with byte backups compared
+before and after restart. PID8324 was replaced by PID16544, instance
+3fdee8df-d3aa-40a0-affb-512e50212f2e. All5 video projects,1 empty design project,
+Review r6/settings and business/design JSON bytes were retained. A separate real
+Edge read-only context opened the original review project and empty design and
+verified1500/390/320px layouts with0 writes,0 page errors and0 HTTP errors. One
+media GET ERR_ABORTED remains in that receipt. The original in-app browser detached
+before its post-update check: its initial storage snapshot is retained, but its
+post-update session drafts are not independently verified. No live cloud request,
+authenticated DSH/native Qt, merge, release or server operation occurred.
+
+Cleanup verified SHA-256 for36 reference helper/failed-fixture files and archived
+metadata for2 links without following external targets. The17 original private
+worktree delivery files and diff were separately verified against their archive.
+Both owned temporary directories were then removed; F20/F24 active worktrees were
+preserved. Receipts are `reference-fixture-archive.json`, `reference-cleanup.json`,
+`reference-live-restart.json` and `reference-live-after-headless/receipt.json`.
+
 ## Retained failures and diagnostic limits
 
 - **A28, unresolved:** first closing Node 22 failed two-slide captureScreenshot without a format label;

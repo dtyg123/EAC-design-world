@@ -483,3 +483,37 @@ recorded in progress.md; full success does not reclassify historical A28.
   source while recording composition/assets separately. Copy/edit/re-export cannot
   relicense that runtime with a blanket user declaration. Scanner checks remain
   conservative; preview and export isolation are mandatory.
+
+## ADR-031 — Fixed private image groups feed reviewed edit and first-frame profiles
+
+- Image/video jobs normalize public embedded inputs into ordered groups, then
+  privately stage and really decode the complete group before admission. Shared
+  private-image-inputs owns only validation, snapshots, reads, discard and recovery;
+  credentials, network, persistence and scheduling stay with their existing owners.
+- Public callers cannot supply private summaries or paths. Ordered duplicates count
+  against the same3MiB/raw,4MiB/base64 and16Mi/pixel group budgets; sixteen input
+  slots do not multiply these limits. A shared30-second stage/read deadline and
+  the existing cancellable media runner bind hash and decode to one byte snapshot.
+- Use the writer-locked physical data directory for the private root. Preserve
+  configured data-directory aliases (including macOS /var), while rejecting links,
+  junctions, hardlinked inputs and changed ownership below the canonical root.
+  HTTP denies that root independently of broad outputRoot settings. Same-privilege
+  ancestor replacement races remain documented; no portable openat claim is made.
+- Keep the existing Images single multipart image protocol. GPT edit supports the
+  reviewed EAC subset count1/no size with ordered image_urls; Wan image-to-video
+  uses a required single frame, duration string and resolution without aspect_ratio.
+  First frames meet360..2000 bounds and reject PNG alpha/tRNS without conversion.
+  Wan output retains actual validated geometry rather than a text-video aspect.
+- All pending admissions reserve the existing thirty-task queue. A candidate stays
+  private through the existing Store write tail; recheck configuration/close and
+  timeline-preview deduplication before publication. Failed admission removes its
+  group; terminal status/result follows cleanup, and pending queued cancellation
+  cannot be pumped. Close aborts/drains admissions and cleanup before lock release.
+  This targeted guarantee does not repair every historical Store B14/B15 path.
+- Provider base/model/key identity is fixed for image/video admission and execution;
+  a changed credential refuses the queued request. No automatic paid resubmission,
+  cross-provider fallback or stable request-id/retry_save/resume claim is added.
+  Actual account permission, data URI support and visual quality remain live checks.
+- Existing UI keeps drafts and requires explicit image replacement or video import.
+  Capability-driven forms omit unsupported controls; generation uses the same
+  engine HTTP/native/MCP transport. [Reference contract](reference-generation.md).

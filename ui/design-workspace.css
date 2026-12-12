@@ -208,3 +208,6 @@
 @media(prefers-reduced-motion:reduce){
   .dw-preview-frame{transition:none}
 }
+
+/* Local first-frame inputs for video generation. */
+.video-generation-reference{min-width:0}.video-generation-reference input[type=file]{width:100%;max-width:100%;min-width:0;font-size:12px}.video-generation-reference figure{display:grid;justify-items:start;gap:8px;margin:0;min-width:0}.video-generation-reference img{display:block;width:min(100%,280px);height:140px;object-fit:contain}.video-generation-reference figcaption{max-width:100%;overflow-wrap:anywhere;color:var(--muted)}.video-generation .form-row>label{flex:1 1 130px}.video-generation select{min-width:0;max-width:100%;width:100%}

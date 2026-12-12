@@ -18,7 +18,8 @@ import { productionInstructions } from './tools.mjs';
 import { localVoiceCapability } from './local-voice.mjs';
 import { validateClipMotion } from './clip-motion.mjs';
 import { motionFromHtml, motionToHtml } from './motion-composition.mjs';
-import { generateImageCandidates, imageGenerationStatus, prepareImageGeneration, readImageCandidate, storeImageReference, validateImageSettings } from './image-generation.mjs';
+import { generateImageCandidates, imageGenerationStatus, prepareImageGeneration, readImageCandidate, validateImageSettings } from './image-generation.mjs';
+import { stagePrivateImages, discardPrivateImages, recoverPrivateImages, firstFrameImagePolicy } from './private-image-inputs.mjs';
 import { discardVideoGeneration, generateVideoCandidate, prepareVideoGeneration, videoGenerationStatus, validateVideoSettings, verifyGeneratedVideo } from './video-generation.mjs';
 import { modelCatalogConfig, modelCatalogView, refreshModelCatalog } from './generation-models.mjs';
 import { discardVoiceCandidate, generateVoiceCandidate, prepareCloudVoice, cloudVoiceStatus, validateVoiceSettings, verifyVoiceCandidate } from './speech-generation.mjs';
@@ -178,26 +179,26 @@ async function acquireWriterLock(directory) {
   }
 }
 
-export async function createEngine({ dataDir, transcribeMedia: suppliedTranscriber, stageImageReference = storeImageReference, videoGenerationOptions = {}, modelCatalogOptions = {}, falGenerationOptions = {} } = {}) {
+export async function createEngine({ dataDir, transcribeMedia: suppliedTranscriber, stagePrivateImageInputs = stagePrivateImages, videoGenerationOptions = {}, modelCatalogOptions = {}, falGenerationOptions = {} } = {}) {
   const store = new Store(dataDir);
   await mkdir(store.root, { recursive: true });
   const directory = await realpath(store.root);
   const release = await acquireWriterLock(directory);
+  const imageInputsRoot = join(directory, 'image-inputs');
   let designStore;
   try {
     await store.init();
     for (const job of store.state.jobs) if (job.type === 'video-generate' && ['failed', 'cancelled'].includes(job.status)) await discardVideoGeneration(job);
     for (const job of store.state.jobs) if (job.type === 'voice' && job.params?.provider === 'fal' && ['failed', 'cancelled'].includes(job.status)) await discardVoiceCandidate(job);
     // Store.init has marked interrupted jobs failed; no input from the old process is live.
-    const imageInputs = join(store.root, 'image-inputs');
-    const inputs = await readdir(imageInputs, { withFileTypes: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
-    for (const input of inputs) if (input.isFile() && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(input.name)) await rm(join(imageInputs, input.name));
+    await recoverPrivateImages({ root: imageInputsRoot });
     designStore = await new DesignStore(join(store.root, 'design')).init();
   } catch (error) { await release(); throw error; }
   let closing;
   const controllers = new Map();
+  const queuedCancellations = new Map();
   const uploadControllers = new Map();
-  const imageSubmissions = new Set();
+  const jobAdmissions = new Set();
   const catalogRequests = new Map();
   const catalogTasks = new Set();
   let catalogCommit = Promise.resolve();
@@ -370,9 +371,21 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
     await mkdir(directory, { recursive: true });
     return join(directory, filename);
   }
-  function imageReferencePath(job) { return join(store.root, 'image-inputs', job.id); }
-  async function discardImageReference(job) {
-    if (job.params?.reference) await rm(imageReferencePath(job), { force: true });
+  function privateInputs(job) { return { root: imageInputsRoot, jobId: job.id }; }
+  async function discardJobInputs(job) {
+    if (['image-generate', 'video-generate'].includes(job.type) && (job.params?.references || job.params?.reference)) await discardPrivateImages(privateInputs(job));
+  }
+  function cancelQueuedJob(job) {
+    const pending = queuedCancellations.get(job.id);
+    if (pending) return pending;
+    const task = (async () => {
+      try { await discardJobInputs(job); }
+      catch (error) { job.error = `私有输入清理失败：${error.message}`; }
+      job.status = 'cancelled'; job.finishedAt = new Date().toISOString();
+      await store.save();
+    })().finally(() => queuedCancellations.delete(job.id));
+    queuedCancellations.set(job.id, task);
+    return task;
   }
   async function updateProgress(job, progress, stage) {
     const current = store.state.jobs.find((item) => item.id === job.id) || job;
@@ -397,7 +410,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
       job.videoOutputDir = await jobOutput(job, 'video-generation');
       await store.save();
       return generateVideoCandidate({ ...videoGenerationOptions, params,
-        settings, outputDir: job.videoOutputDir, signal, falOptions: falGenerationOptions,
+        settings, outputDir: job.videoOutputDir, signal, privateInputs: privateInputs(job), falOptions: falGenerationOptions,
         onRemote: async remote => {
           job.remote = remote;
           await updateProgress(job, Math.min(0.95, remote.progress / 100), `视频生成：${remote.status}`);
@@ -405,9 +418,8 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
     }
     if (job.type === 'image-generate') {
       const settings = { ...store.state.settings };
-      try { return await generateImageCandidates({ params, settings, outputDir: await jobOutput(job, 'images'), referencePath: imageReferencePath(job), signal,
-        falOptions: falGenerationOptions, onRemote: async remote => { job.remote = remote; await updateProgress(job, Math.min(0.95, remote.progress / 100), `图像生成：${remote.status}`); } }); }
-      finally { await discardImageReference(job); }
+      return generateImageCandidates({ params, settings, outputDir: await jobOutput(job, 'images'), privateInputs: privateInputs(job), signal,
+        falOptions: falGenerationOptions, onRemote: async remote => { job.remote = remote; await updateProgress(job, Math.min(0.95, remote.progress / 100), `图像生成：${remote.status}`); } });
     }
     if (job.type === 'render-template' && params.artifactId !== undefined) {
       const { renderTemplate } = await import('./render-template.mjs');
@@ -667,28 +679,35 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
     pumping = true;
     try {
       let job;
-      while (!closed && (job = store.state.jobs.findLast((item) => item.status === 'queued'))) {
+      while (!closed && (job = store.state.jobs.findLast((item) => item.status === 'queued' && !queuedCancellations.has(item.id)))) {
         const controller = new AbortController();
         controllers.set(job.id, controller);
         job.status = 'running'; job.startedAt = new Date().toISOString();
         await store.save();
+        let result, status = 'completed', failure;
         try {
-          const result = await runJob(job, controller.signal);
+          result = await runJob(job, controller.signal);
           controller.signal.throwIfAborted();
-          job.result = result;
-          job.status = 'completed'; job.progress = 1;
         } catch (error) {
-          job.status = controller.signal.aborted ? 'cancelled' : 'failed';
-          job.error = error.message;
-          if (job.type === 'video-generate') {
-            try { await discardVideoGeneration(job); }
-            catch (cleanup) { job.error += `；视频文件清理失败：${cleanup.message}`; }
-          }
-          if (job.type === 'voice' && job.params.provider === 'fal') {
-            try { await discardVoiceCandidate(job); }
-            catch (cleanup) { job.error += `；配音文件清理失败：${cleanup.message}`; }
-          }
+          status = controller.signal.aborted ? 'cancelled' : 'failed';
+          failure = error.message;
         } finally {
+          try { await discardJobInputs(job); }
+          catch (error) { failure = `${failure ? failure + '；' : ''}私有输入清理失败：${error.message}`; if (status === 'completed') status = 'failed'; }
+          if (controller.signal.aborted && status === 'completed') { status = 'cancelled'; failure = controller.signal.reason?.message || '任务已取消'; }
+          if (status !== 'completed' && job.type === 'video-generate') {
+            try { await discardVideoGeneration(job); }
+            catch (cleanup) { failure += `；视频文件清理失败：${cleanup.message}`; }
+          }
+          if (status !== 'completed' && job.type === 'voice' && job.params.provider === 'fal') {
+            try { await discardVoiceCandidate(job); }
+            catch (cleanup) { failure += `；配音文件清理失败：${cleanup.message}`; }
+          }
+          // Terminal state is visible only after the input group is discarded.
+          // Until then the running job still reserves its queue slot.
+          if (status === 'completed') { job.result = result; job.progress = 1; }
+          if (failure) job.error = failure;
+          job.status = status;
           job.finishedAt = new Date().toISOString();
           controllers.delete(job.id);
           await store.save();
@@ -770,7 +789,18 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
     task.finally(() => templateTasks.delete(task)).catch(() => {});
     return task;
   }
-  async function submitJob(args) {
+  function submitJob(args) {
+    if (closed) return Promise.reject(new Error('EAC 服务已关闭'));
+    if (typeof maintenanceMode === 'function' ? maintenanceMode() : maintenanceMode) return Promise.reject(new Error('插件正在更新或重载，完成维护后才能提交制作任务'));
+    const active = store.state.jobs.filter(job => ['queued', 'running'].includes(job.status)).length;
+    if (active + [...jobAdmissions].filter(record => !record.published).length >= 30) return Promise.reject(new Error('任务队列已满'));
+    const input = structuredClone(args);
+    const admission = { controller: new AbortController(), published: false };
+    jobAdmissions.add(admission);
+    admission.task = admitJob(input, admission).finally(() => { jobAdmissions.delete(admission); });
+    return admission.task;
+  }
+  async function admitJob(args, admission) {
     if (typeof maintenanceMode === 'function' ? maintenanceMode() : maintenanceMode) throw new Error('插件正在更新或重载，完成维护后才能提交制作任务');
     if (!jobTypes.has(args.type)) throw new Error('未知任务类型');
     const savedTemplate = args.type === 'render-template' && args.params?.artifactId !== undefined;
@@ -816,31 +846,45 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
     }
     if (args.type === 'produce' && project.production) throw new Error('分镜项目请按已确认的方案生成时间线，再分别提交旁白、配乐与渲染任务');
     if (savedTemplate && (closed || (typeof maintenanceMode === 'function' ? maintenanceMode() : maintenanceMode))) throw new Error('EAC 服务已关闭或正在维护');
-    if (store.state.jobs.filter((j) => ['queued', 'running'].includes(j.status)).length >= 30) throw new Error('任务队列已满');
     const job = { id: randomUUID(), projectId: args.projectId, type: args.type, params: structuredClone(args.params || {}), status: 'queued', progress: 0, createdAt: new Date().toISOString() };
-    const input = job.type === 'image-generate' ? job.params.referenceImage : undefined;
-    const submission = input !== undefined ? Promise.withResolvers() : null;
-    if (submission) imageSubmissions.add(submission.promise);
-    try {
-      if (submission) {
-        delete job.params.referenceImage;
-        try { job.params.reference = await stageImageReference(input, imageReferencePath(job)); }
-        catch (error) { await rm(imageReferencePath(job), { force: true }); throw error; }
-        // Staging yields: concurrent requests, close or maintenance may have changed admission.
-        if (closed || (typeof maintenanceMode === 'function' ? maintenanceMode() : maintenanceMode)) {
-          await discardImageReference(job); throw new Error('EAC 服务已关闭或正在维护，请稍后重新提交');
-        }
-        if (store.state.jobs.filter(item => ['queued', 'running'].includes(item.status)).length >= 30) {
-          await discardImageReference(job); throw new Error('任务队列已满');
-        }
+    const sources = ['image-generate', 'video-generate'].includes(job.type) ? job.params.referenceImages : undefined;
+    if (['image-generate', 'video-generate'].includes(job.type)) delete job.params.referenceImages;
+    let staged = false;
+    const check = () => {
+      if (closed || admission.controller.signal.aborted || (typeof maintenanceMode === 'function' ? maintenanceMode() : maintenanceMode)) throw new Error('EAC 服务已关闭或正在维护，请稍后重新提交');
+      const active = store.state.jobs.filter(item => ['queued', 'running'].includes(item.status)).length;
+      if (active + [...jobAdmissions].filter(record => !record.published).length > 30) throw new Error('任务队列已满');
+      if (['image-generate', 'video-generate'].includes(job.type)) {
+        const prepare = job.type === 'image-generate' ? prepareImageGeneration : prepareVideoGeneration;
+        if (prepare(job.params, store.state.settings, { internal: true }).credentialId !== job.params.credentialId) throw new Error('生成服务设置已变化，请重新提交任务');
       }
-      store.state.jobs.unshift(job);
-      try { await store.save(); }
-      catch (error) { await discardImageReference(job); throw error; }
+    };
+    try {
+      if (sources !== undefined) {
+        job.params.references = await stagePrivateImageInputs({ ...privateInputs(job), sources, signal: admission.controller.signal,
+          ...(job.type === 'video-generate' ? { policy: firstFrameImagePolicy } : {}) });
+        staged = true;
+      }
+      check();
+      // Keep a new job private until its queued Store write succeeds, so another
+      // scheduled pump cannot run work whose admission has not been persisted.
+      const admitted = await store.enqueue(async () => {
+        check();
+        if (job.type === 'timeline-media') {
+          const pending = store.state.jobs.find(item => item.projectId === job.projectId && item.type === job.type && item.params.assetId === job.params.assetId && item.params.sourceIdentity === job.params.sourceIdentity && ['queued', 'running'].includes(item.status));
+          if (pending) return pending;
+        }
+        await store.writeState({ ...store.state, jobs: [job, ...store.state.jobs] });
+        try { check(); }
+        catch (error) { await store.writeState(store.state); throw error; }
+        store.state.jobs.unshift(job);
+        admission.published = true;
+        return job;
+      });
       schedule();
-      return structuredClone(job);
+      return structuredClone(admitted);
     } finally {
-      if (submission) { submission.resolve(); imageSubmissions.delete(submission.promise); }
+      if (staged && !admission.published) await discardJobInputs(job);
     }
   }
   async function updateTimeline(args, reviewCommit, validateOnly = false) {
@@ -1250,8 +1294,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
           return view();
         }
         case 'timeline_update': return updateTimeline(args);
-        case 'job_submit': return args.type === 'render-template' && args.params?.artifactId !== undefined
-          ? templateTask(() => submitJob(args)) : submitJob(args);
+        case 'job_submit': return submitJob(args);
         case 'job_status': {
           const job = store.state.jobs.find((j) => j.id === args.jobId);
           if (!job) throw new Error('任务不存在');
@@ -1262,7 +1305,7 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
           if (!job) throw new Error('任务不存在');
           const controller = controllers.get(job.id);
           if (controller) controller.abort(new Error('用户取消了任务'));
-          else if (job.status === 'queued') { job.status = 'cancelled'; job.finishedAt = new Date().toISOString(); await discardImageReference(job); await store.save(); }
+          else if (job.status === 'queued') await cancelQueuedJob(job);
           return structuredClone(job);
         }
         case 'template_read': {
@@ -1360,25 +1403,22 @@ export async function createEngine({ dataDir, transcribeMedia: suppliedTranscrib
       if (closing) return closing;
       closing = (async () => {
         closed = true;
-        for (const job of store.state.jobs) {
-          if (job.status === 'queued') {
-            job.status = 'cancelled';
-            job.finishedAt = new Date().toISOString();
-          }
-        }
+        const cancelling = store.state.jobs.filter(job => job.status === 'queued').map(cancelQueuedJob);
         for (const controller of controllers.values()) controller.abort(new Error('服务关闭'));
+        for (const admission of jobAdmissions) admission.controller.abort(new Error('EAC 服务已关闭'));
         for (const record of catalogRequests.values()) record.controller.abort();
         for (const { controller, stream } of uploadControllers.values()) {
           controller.abort(new Error('服务关闭'));
           stream.destroy?.();
         }
         try {
-          await Promise.allSettled([...imageSubmissions]);
+          await Promise.allSettled([...jobAdmissions].map(record => record.task));
+          await Promise.allSettled(cancelling);
           await Promise.allSettled([...catalogTasks]);
           await Promise.allSettled([...uploadControllers.keys()]);
           await pumpTask;
           await Promise.allSettled([...templateTasks]);
-          for (const job of store.state.jobs) if (job.type === 'image-generate') await discardImageReference(job);
+          for (const job of store.state.jobs) await discardJobInputs(job);
           await designStore.flush();
           await store.save();
         } finally { await release(); }

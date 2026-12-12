@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, readdir, realpath, rm } from 'node:fs/promises';
+import fileSystem from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -14,10 +16,12 @@ import { createMotionComposition, createMotionLayer, motionFromHtml, replaceMoti
 import { createRemoteEngine, createToolRegistrations } from '../plugin/host.mjs';
 import { toolDefinitions } from '../src/tools.mjs';
 import { mcpRoute } from '../src/mcp.mjs';
-import { storeImageReference } from '../src/image-generation.mjs';
+import { stagePrivateImages } from '../src/private-image-inputs.mjs';
 
 async function fixture(t, handler, engineOptions = {}) {
-  const directory = await mkdtemp(join(tmpdir(), 'eac-image-candidates-'));
+  const parent = process.env.EAC_REFERENCE_TMP || process.env.EAC_TEMPLATE_TMP || tmpdir();
+  await mkdir(parent, { recursive: true });
+  const directory = await realpath(await mkdtemp(join(parent, 'eac-image-candidates-')));
   const images = [];
   for (const color of ['red', 'blue']) {
     const path = join(directory, `${color}.png`);
@@ -83,7 +87,8 @@ test('reference edits send the submitted raster snapshot as multipart and reuse 
   const f = await fixture(t);
   const proxy = createRemoteEngine((await f.app()).url);
   const source = f.composition.layers[0].src;
-  const queued = await proxy.handle('job_submit', { projectId: f.project.id, type: 'image-generate', params: { prompt: 'Keep the poster, change its color', count: 2, referenceImage: source, reference: { path: 'must-not-use' } } });
+  await assert.rejects(proxy.handle('job_submit', { projectId: f.project.id, type: 'image-generate', params: { prompt: 'Forged private snapshot', referenceImage: source, reference: { path: 'must-not-use' } } }), /参考|私有|摘要/);
+  const queued = await proxy.handle('job_submit', { projectId: f.project.id, type: 'image-generate', params: { prompt: 'Keep the poster, change its color', count: 2, referenceImage: source } });
   const job = await finished(f.engine, queued.id);
   assert.equal(job.status, 'completed', job.error);
   assert.equal(f.requests.length, 1);
@@ -93,8 +98,8 @@ test('reference edits send the submitted raster snapshot as multipart and reuse 
   assert.deepEqual(record.body, { model: 'fixture-images', prompt: 'Keep the poster, change its color', n: '2', size: '1024x1024' });
   assert.equal(record.image.name, 'reference.png'); assert.equal(record.image.mime, 'image/png');
   assert.deepEqual(record.image.bytes, f.images[0]);
-  assert.deepEqual(job.params.reference, { mime: 'image/png', bytes: f.images[0].length, sha256: createHash('sha256').update(f.images[0]).digest('hex') });
-  assert.deepEqual(job.result.reference, job.params.reference);
+  assert.deepEqual(job.params.references, [{ mime: 'image/png', bytes: f.images[0].length, sha256: createHash('sha256').update(f.images[0]).digest('hex'), width: 64, height: 64 }]);
+  assert.deepEqual(job.result.references, job.params.references);
   assert.ok(!JSON.stringify((await f.engine.state({ includeTemplates: false })).jobs).includes(source), 'public jobs keep reference metadata, not input bytes');
   assert.ok(!JSON.stringify(JSON.parse(await readFile(f.engine.store.file, 'utf8')).jobs).includes(source), 'Store jobs contain no inline reference image');
   assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
@@ -106,7 +111,7 @@ test('reference edits send the submitted raster snapshot as multipart and reuse 
   await proxy.handle('motion_composition', { action: 'save', projectId: f.project.id, name: 'motion.html', revision: 1, composition: adopted });
   await f.reopen();
   const history = await f.engine.handle('motion_images', { action: 'list', projectId: f.project.id });
-  assert.deepEqual(history.jobs[0].params.reference, job.params.reference);
+  assert.deepEqual(history.jobs[0].params.references, job.params.references);
   assert.equal((await f.engine.handle('motion_composition', { action: 'read', projectId: f.project.id, artifactId: f.artifact.id, revision: 2 })).composition.layers[0].src, candidate.src);
   assert.equal(motionFromHtml((await f.engine.designStore.readContent(f.artifact.id, 1)).content).layers[0].src, source);
   f.done();
@@ -119,11 +124,10 @@ test('invalid reference inputs are rejected or fail decoding before any provider
   }
   assert.equal(f.engine.store.state.jobs.length, 0);
   const truncated = `data:image/png;base64,${f.images[0].subarray(0, 24).toString('base64')}`;
-  const invalid = await finished(f.engine, (await submit(f, { referenceImage: truncated })).id);
-  assert.equal(invalid.status, 'failed'); assert.ok(invalid.error);
+  await assert.rejects(submit(f, { referenceImage: truncated }));
+  assert.equal(f.engine.store.state.jobs.length, 0, 'invalid input is rejected before task admission');
   assert.equal(f.requests.length, 0);
   assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
-  assert.deepEqual(await readdir(join(f.engine.store.state.settings.outputRoot, f.project.id, invalid.id, 'images')), []);
   assert.equal((await f.engine.designStore.readContent(f.artifact.id)).revision, 1);
   f.done();
 });
@@ -144,8 +148,7 @@ test('JPEG and WebP references are uploaded as their actual types and oversized 
   const large = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=4098x4098', '-frames:v', '1', largePath], { windowsHide: true });
   assert.equal(large.status, 0, large.stderr?.toString());
   const input = `data:image/png;base64,${(await readFile(largePath)).toString('base64')}`;
-  const failed = await finished(f.engine, (await submit(f, { referenceImage: input })).id);
-  assert.equal(failed.status, 'failed'); assert.match(failed.error, /1600 万像素/);
+  await assert.rejects(submit(f, { referenceImage: input }), /像素/);
   assert.equal(f.requests.length, 2, 'dimension rejection happens before upload');
   assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
   f.done();
@@ -159,7 +162,7 @@ test('reference cancellation cleans active and queued snapshots without sending 
   });
   const first = await submit(f, { referenceImage: f.composition.layers[0].src });
   await started.promise;
-  const firstInput = join(f.engine.store.root, 'image-inputs', first.id);
+  const firstInput = join(f.engine.store.root, 'image-inputs', first.id, '0');
   assert.deepEqual(await readFile(firstInput), f.images[0]);
   assert.equal(await f.engine.canServeFile(firstInput), false);
   const outputRoot = f.engine.store.state.settings.outputRoot;
@@ -171,7 +174,7 @@ test('reference cancellation cleans active and queued snapshots without sending 
   const queued = await submit(f, { referenceImage: f.composition.layers[0].src });
   assert.equal(queued.status, 'queued');
   await f.engine.handle('job_cancel', { jobId: queued.id });
-  await assert.rejects(readFile(join(f.engine.store.root, 'image-inputs', queued.id)), { code: 'ENOENT' });
+  await assert.rejects(readFile(join(f.engine.store.root, 'image-inputs', queued.id, '0')), { code: 'ENOENT' });
   await f.engine.handle('job_cancel', { jobId: first.id });
   assert.equal((await finished(f.engine, first.id)).status, 'cancelled');
   await closed.promise;
@@ -202,8 +205,9 @@ test('concurrent reference staging preserves the thirty-job queue limit and clea
 
 test('shutdown drains reference admission and deletes the staged input before releasing its writer lock', { timeout: 30000 }, async t => {
   const staged = Promise.withResolvers(), resume = Promise.withResolvers();
-  const f = await fixture(t, undefined, { stageImageReference: async (src, path) => {
-    const reference = await storeImageReference(src, path);
+  const f = await fixture(t, undefined, { stagePrivateImageInputs: async options => {
+    const reference = await stagePrivateImages(options);
+    const path = join(options.root, options.jobId, '0');
     staged.resolve(path); await resume.promise;
     return reference;
   } });
@@ -255,7 +259,7 @@ test('service shutdown and interrupted restart dispose reference inputs while re
   assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), ['unrelated-note.txt']);
   for (const jobId of [first.id, second.id]) {
     const job = await f.engine.handle('job_status', { jobId });
-    assert.equal(job.status, 'failed'); assert.match(job.error, /中断/); assert.ok(job.params.reference.sha256);
+    assert.equal(job.status, 'failed'); assert.match(job.error, /中断/); assert.ok(job.params.references[0].sha256);
   }
   assert.equal(f.requests.length, 1);
   assert.equal((await f.engine.designStore.readContent(f.artifact.id)).revision, 1);
@@ -547,4 +551,161 @@ test('real browser previews and adopts image candidates with undo, draft reload,
       lockedLayerProtected: true, mobileNoOverflow: true, pageErrors: errors, providerRequests: f.requests.length }, null, 2));
   }
   f.done();
+});
+
+test('staged references reserve capacity against concurrent non-reference jobs in the same queue', { timeout: 60000 }, async t => {
+  const staged = Promise.withResolvers(), release = Promise.withResolvers(), started = Promise.withResolvers();
+  const f = await fixture(t, ({ response }) => {
+    response.writeHead(200, { 'content-type': 'application/json' }); response.write('{"data":['); started.resolve();
+  }, { stagePrivateImageInputs: async options => {
+    const references = await stagePrivateImages(options);
+    staged.resolve(); await release.promise;
+    return references;
+  } });
+  await submit(f); await started.promise;
+  const pending = submit(f, { referenceImage: f.composition.layers[0].src });
+  try {
+    await staged.promise;
+    await Promise.all(Array.from({ length: 28 }, () => submit(f)));
+    assert.equal(f.engine.store.state.jobs.length, 29);
+    await assert.rejects(submit(f), /队列已满/);
+    await assert.rejects(submit(f, { referenceImage: f.composition.layers[0].src }), /队列已满/);
+    assert.equal(f.requests.length, 1);
+  } finally { release.resolve(); }
+  const admitted = await pending;
+  assert.equal(admitted.status, 'queued');
+  assert.equal(f.engine.store.state.jobs.length, 30);
+  await f.engine.close();
+  assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
+  f.done();
+});
+
+for (const change of ['credential', 'maintenance']) {
+  test(`${change} changes during reference staging refuse admission and remove the whole group`, { timeout: 30000 }, async t => {
+    const staged = Promise.withResolvers(), release = Promise.withResolvers();
+    const f = await fixture(t, undefined, { stagePrivateImageInputs: async options => {
+      const references = await stagePrivateImages(options);
+      staged.resolve(); await release.promise;
+      return references;
+    } });
+    const pending = submit(f, { referenceImage: f.composition.layers[0].src });
+    const rejected = assert.rejects(pending, change === 'credential' ? /设置|配置/ : /维护/);
+    try {
+      await staged.promise;
+      if (change === 'credential') await f.engine.settingsUpdate({ imageApiKey: 'different-fixture-credential' });
+      else f.engine.setMaintenanceMode(true);
+    } finally { release.resolve(); await rejected; }
+    assert.equal(f.engine.store.state.jobs.length, 0);
+    assert.equal(f.requests.length, 0);
+    assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
+    f.done();
+  });
+}
+
+test('a failed admission write leaves no queued in-memory job, persisted job or private inputs', { timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  const original = f.engine.store.writeState.bind(f.engine.store);
+  const fault = t.mock.method(f.engine.store, 'writeState', async state => {
+    if (state.jobs.some(job => job.params.prompt === 'Reject this persisted admission')) throw new Error('fixture admission write rejected');
+    return original(state);
+  });
+  await assert.rejects(submit(f, { prompt: 'Reject this persisted admission', referenceImage: f.composition.layers[0].src }), /fixture admission write rejected/);
+  assert.equal(f.engine.store.state.jobs.length, 0);
+  assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
+  fault.mock.restore();
+  await f.engine.store.save();
+  assert.equal(JSON.parse(await readFile(f.engine.store.file, 'utf8')).jobs.length, 0);
+  await f.reopen();
+  assert.equal(f.engine.store.state.jobs.length, 0);
+  assert.equal(f.requests.length, 0);
+  f.done();
+});
+
+test('queued image work pins credentials and cannot submit under a replacement key', { timeout: 30000 }, async t => {
+  const started = Promise.withResolvers();
+  const f = await fixture(t, ({ response }) => {
+    response.writeHead(200, { 'content-type': 'application/json' }); response.write('{"data":['); started.resolve();
+  });
+  const running = await submit(f); await started.promise;
+  const queued = await submit(f, { referenceImage: f.composition.layers[0].src });
+  const identity = queued.params.credentialId;
+  assert.match(identity, /^[a-f0-9]{64}$/);
+  assert.ok(!JSON.stringify(queued).includes('fixture-image-secret'));
+  await f.engine.settingsUpdate({ imageApiKey: 'replacement-fixture-secret' });
+  await f.engine.handle('job_cancel', { jobId: running.id });
+  const failed = await finished(f.engine, queued.id);
+  assert.equal(failed.status, 'failed');
+  assert.match(failed.error, /设置|配置/);
+  assert.equal(f.requests.length, 1, 'the replacement key never submits the queued generation');
+  assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
+  f.done();
+});
+
+for (const outcome of ['completed', 'failed', 'cancelled']) {
+  test(`reference task stays running until private cleanup finishes before becoming ${outcome}`, { timeout: 30000 }, async t => {
+    const f = await fixture(t, outcome === 'failed' ? ({ response }) => { response.writeHead(500); response.end(); } : undefined);
+    const cleanupStarted = Promise.withResolvers(), release = Promise.withResolvers();
+    const removeDirectory = fileSystem.rmdir.bind(fileSystem);
+    const privateRoot = join(f.engine.store.root, 'image-inputs');
+    const held = t.mock.method(fileSystem, 'rmdir', async (...args) => {
+      const path = String(args[0]);
+      if (path.startsWith(privateRoot) && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(path.slice(privateRoot.length + 1))) {
+        cleanupStarted.resolve(); await release.promise;
+      }
+      return removeDirectory(...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      const submitted = await submit(f, { referenceImage: f.composition.layers[0].src });
+      await cleanupStarted.promise;
+      const during = await f.engine.handle('job_status', { jobId: submitted.id });
+      assert.equal(during.status, 'running', 'terminal visibility must follow full private-input cleanup');
+      assert.equal(during.result, undefined, 'a candidate cannot be adopted while its inputs are being cleared');
+      assert.equal(JSON.parse(await readFile(f.engine.store.file, 'utf8')).jobs[0].status, 'running');
+      if (outcome === 'cancelled') await f.engine.handle('job_cancel', { jobId: submitted.id });
+      release.resolve();
+      const terminal = await finished(f.engine, submitted.id);
+      assert.equal(terminal.status, outcome, terminal.error);
+      assert.deepEqual(await readdir(privateRoot), []);
+      if (outcome !== 'completed') assert.equal(terminal.result, undefined);
+      f.done();
+    } finally {
+      release.resolve(); held.mock.restore(); syncBuiltinESMExports();
+    }
+  });
+}
+test('queued cancellation keeps its capacity and blocks pumping until the private group is removed', { timeout: 30000 }, async t => {
+  const started = Promise.withResolvers();
+  const f = await fixture(t, ({ response }) => {
+    response.writeHead(200, { 'content-type': 'application/json' }); response.write('{"data":['); started.resolve();
+  });
+  const running = await submit(f); await started.promise;
+  const queued = await submit(f, { referenceImage: f.composition.layers[0].src });
+  const cleanupStarted = Promise.withResolvers(), release = Promise.withResolvers();
+  const target = join(f.engine.store.root, 'image-inputs', queued.id);
+  const removeDirectory = fileSystem.rmdir.bind(fileSystem);
+  const held = t.mock.method(fileSystem, 'rmdir', async (...args) => {
+    if (String(args[0]) === target) { cleanupStarted.resolve(); await release.promise; }
+    return removeDirectory(...args);
+  });
+  syncBuiltinESMExports();
+  let cancelled;
+  try {
+    cancelled = f.engine.handle('job_cancel', { jobId: queued.id });
+    await cleanupStarted.promise;
+    assert.equal((await f.engine.handle('job_status', { jobId: queued.id })).status, 'queued');
+    assert.equal(JSON.parse(await readFile(f.engine.store.file, 'utf8')).jobs.find(job => job.id === queued.id).status, 'queued');
+    await f.engine.handle('job_cancel', { jobId: running.id });
+    assert.equal((await finished(f.engine, running.id)).status, 'cancelled');
+    assert.equal((await f.engine.handle('job_status', { jobId: queued.id })).status, 'queued');
+    assert.equal(f.requests.length, 1, 'the pump must not pick a queued cancellation while cleanup yields');
+    release.resolve(); await cancelled;
+    assert.equal((await f.engine.handle('job_status', { jobId: queued.id })).status, 'cancelled');
+    assert.deepEqual(await readdir(join(f.engine.store.root, 'image-inputs')), []);
+    assert.equal(f.requests.length, 1);
+    f.done();
+  } finally {
+    release.resolve(); await cancelled;
+    held.mock.restore(); syncBuiltinESMExports();
+  }
 });

@@ -48,7 +48,9 @@ import { toolDefinitions } from '../src/tools.mjs';
 import { createTimelineMedia } from '../src/media/timeline-media.mjs';
 
 async function fixture() {
-  const directory = await mkdtemp(join(tmpdir(), 'eac-review-'));
+  const parent = process.env.EAC_REFERENCE_TMP || process.env.EAC_TEMPLATE_TMP || tmpdir();
+  await mkdir(parent, { recursive: true });
+  const directory = await mkdtemp(join(parent, 'eac-review-'));
   const path = join(directory, 'source.mp4');
   const result = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=12:d=6', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', path], { windowsHide: true });
   assert.equal(result.status, 0, result.stderr?.toString());
@@ -162,7 +164,7 @@ test('queued timeline media decodes real thumbnails and audio waveform without c
 test('real Review UI selects ranges, receives agent proposals, previews, accepts and reverts with source media', { timeout: 60000 }, async () => {
   const { engine, directory, project } = await fixture();
   const app = await startServer({ engine, port: 0 }); let browser, page, passed = false;
-  const evidence = join(process.cwd(), 'artifacts', 'architecture', 'motion-editor'); await mkdir(evidence, { recursive: true });
+  const evidence = process.env.EAC_REFERENCE_EVIDENCE ? join(process.env.EAC_REFERENCE_EVIDENCE, 'review-ui') : join(process.cwd(), 'artifacts', 'architecture', 'motion-editor'); await mkdir(evidence, { recursive: true });
   try {
     browser = await chromium.launch(browserLaunchOptions(chromium));
     const context = await browser.newContext({ viewport: { width: 1800, height: 1250 }, permissions: ['clipboard-read', 'clipboard-write'] });
@@ -251,4 +253,42 @@ test('audio-only, silent-video and still-image previews keep their actual media 
     }
     passed = true;
   } finally { await engine.close(); if (passed) await rm(directory, { recursive: true, force: true }); else console.error('Media capability fixture retained:', directory); }
+});
+test('timeline-media submissions deduplicate while the first admission is still writing privately', { timeout: 60000 }, async t => {
+  const { engine, directory, project } = await fixture();
+  const writing = Promise.withResolvers(), secondQueued = Promise.withResolvers(), release = Promise.withResolvers();
+  const write = engine.store.writeState.bind(engine.store), enqueue = engine.store.enqueue.bind(engine.store);
+  let submissions = 0, held = false, passed = false;
+  t.mock.method(engine.store, 'enqueue', work => {
+    if (++submissions === 2) secondQueued.resolve();
+    return enqueue(work);
+  });
+  t.mock.method(engine.store, 'writeState', async state => {
+    if (!held && state.jobs.some(job => job.type === 'timeline-media')) {
+      held = true; writing.resolve(); await release.promise;
+    }
+    return write(state);
+  });
+  try {
+    const submit = () => engine.handle('job_submit', { projectId: project.id, type: 'timeline-media', params: { assetId: project.assets[0].id } });
+    const first = submit();
+    await writing.promise;
+    assert.equal(engine.store.state.jobs.length, 0, 'an unwritten admission is not visible or runnable');
+    const second = submit();
+    await secondQueued.promise;
+    release.resolve();
+    const [a, b] = await Promise.all([first, second]);
+    assert.equal(a.id, b.id, 'the write queue rechecks an identical in-flight source preview');
+    assert.equal(engine.store.state.jobs.filter(job => job.type === 'timeline-media').length, 1);
+    const completed = await waitJob(engine, a.id);
+    assert.equal(completed.status, 'completed', completed.error);
+    assert.equal(JSON.parse(await readFile(engine.store.file, 'utf8')).jobs.filter(job => job.type === 'timeline-media').length, 1);
+    assert.equal((await engine.handle('project_get', { projectId: project.id })).revision, project.revision);
+    passed = true;
+  } finally {
+    release.resolve();
+    await engine.close();
+    if (passed) await rm(directory, { recursive: true, force: true });
+    else console.error('Private admission deduplication failure retained:', directory);
+  }
 });

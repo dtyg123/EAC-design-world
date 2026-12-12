@@ -1,9 +1,10 @@
 import { mkdir, mkdtemp, readFile, writeFile, rename, rm, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { probeMedia, runMediaProcess } from './media/index.mjs';
 import { generationUrl as imageUrl, loopbackUrl as loopback, limitedBytes } from './generation-http.mjs';
 import { isFalBase, falProfile, generateFalMedia } from './fal-generation.mjs';
+import { normalizePrivateImages, readPrivateImages, privateImagePolicy, rasterImageType } from './private-image-inputs.mjs';
 
 const maxImageBytes = 3 * 1024 * 1024;
 const sizes = new Set(['1024x1024', '1536x1024', '1024x1536']);
@@ -16,43 +17,40 @@ export function validateImageSettings(settings) {
 }
 export function imageGenerationStatus(settings) {
   const { base, model } = validateImageSettings(settings);
-  if (isFalBase(base)) return { base, model, available: Boolean(settings.imageApiKey?.trim() && falProfile(model, 'image')),
-    detail: !falProfile(model, 'image') ? '请选择已适配的 fal 图像模型（FLUX Schnell）' : !settings.imageApiKey?.trim() ? '请在设置中填写 fal API Key' : '已配置 fal 图像服务', provider: 'fal', edits: false };
+  if (isFalBase(base)) {
+    const profile = falProfile(model, 'image');
+    return { base, model, available: Boolean(settings.imageApiKey?.trim() && profile), provider: 'fal',
+      edits: profile?.edits === true, requiresReference: profile?.requiresReference === true, maxReferences: profile?.maxReferences || 0,
+      counts: profile?.counts || [1, 2, 3, 4], sizes: profile?.sizes || [...sizes],
+      detail: !profile ? '请选择已适配的 fal 图像模型（FLUX Schnell 或 GPT Image 编辑）' : !settings.imageApiKey?.trim() ? '请在设置中填写 fal API Key' : '已配置 fal 图像服务' };
+  }
   const available = Boolean(base && model && (settings.imageApiKey?.trim() || loopback(new URL(base))));
-  return { base, model, available, detail: available ? '已配置图像生成服务' : '请在设置中填写图像 API 地址、模型与密钥；本机服务可不填密钥' };
+  return { base, model, available, edits: true, requiresReference: false, maxReferences: 1, counts: [1, 2, 3, 4], sizes: [...sizes],
+    detail: available ? '已配置图像生成服务' : '请在设置中填写图像 API 地址、模型与密钥；本机服务可不填密钥' };
 }
-export function prepareImageGeneration(params = {}, settings) {
+export function prepareImageGeneration(params = {}, settings, { internal = false } = {}) {
+  if (Object.hasOwn(params, 'reference') || (!internal && Object.hasOwn(params, 'references'))) throw new Error('参考图摘要仅能由内部私有输入生成');
+  if (internal && (params.referenceImage !== undefined || params.referenceImages !== undefined)) throw new Error('参考图必须先保存为私有输入');
   const provider = imageGenerationStatus(settings);
   if (!provider.available) throw new Error(provider.detail);
   if (typeof params.prompt !== 'string' || !params.prompt.trim() || params.prompt.length > 4000) throw new Error('图像描述须为 1 至 4000 字');
-  const count = params.count ?? 2, size = params.size ?? '1024x1024';
-  if (!Number.isInteger(count) || count < 1 || count > 4) throw new Error('每次生成 1 至 4 个候选');
-  if (!sizes.has(size)) throw new Error('请选择支持的图像尺寸');
-  if (params.referenceImage !== undefined) referenceBytes(params.referenceImage);
-  if (isFalBase(provider.base) && (params.referenceImage !== undefined || params.reference)) throw new Error('当前 fal 图像模型仅支持文字生成，尚不支持参考图编辑');
-  return { prompt: params.prompt.trim(), count, size, base: provider.base, model: provider.model,
-    ...(params.referenceImage !== undefined ? { referenceImage: params.referenceImage } : {}) };
-}
-function rasterType(buffer) {
-  if (buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'png';
-  if (buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255) return 'jpeg';
-  if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'webp';
-  throw new Error('服务未返回 PNG、JPEG 或 WebP 图片');
-}
-function referenceBytes(src) {
-  if (typeof src !== 'string' || src.length > 4 * 1024 * 1024 + 32) throw new Error('参考图须为不超过 3 MB 的嵌入图片');
-  const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(src);
-  if (!match) throw new Error('参考图仅支持嵌入的 PNG、JPEG、WebP 图片');
-  const bytes = Buffer.from(match[2], 'base64');
-  if (!bytes.length || bytes.length > maxImageBytes || bytes.toString('base64') !== match[2]) throw new Error('参考图的 base64 内容无效或超过 3 MB');
-  if (rasterType(bytes) !== match[1]) throw new Error('参考图内容与图片类型不符');
-  return bytes;
-}
-export async function storeImageReference(src, path) {
-  const bytes = referenceBytes(src);
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
-  return { mime: `image/${rasterType(bytes)}`, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+  const count = params.count === undefined ? provider.requiresReference ? 1 : 2 : params.count;
+  if (!Number.isInteger(count) || !provider.counts.includes(count)) throw new Error(provider.counts.length === 4 ? '每次生成 1 至 4 个候选' : `每次生成 ${provider.counts.join('、')} 个候选`);
+  let size;
+  if (!provider.sizes.length) {
+    if (params.size !== undefined) throw new Error('当前图像模型不能指定尺寸');
+  } else {
+    size = params.size ?? '1024x1024';
+    if (!provider.sizes.includes(size)) throw new Error('请选择支持的图像尺寸');
+  }
+  if (!provider.maxReferences && (params.references !== undefined || params.referenceImage !== undefined || params.referenceImages !== undefined)) throw new Error('当前图像模型不支持参考图');
+  const references = internal ? params.references : normalizePrivateImages(params, { maxCount: provider.maxReferences || 1, required: provider.requiresReference });
+  if (references !== undefined && (!Array.isArray(references) || !references.length || references.length > provider.maxReferences
+    || (internal && !Object.hasOwn(params, 'references')))) throw new Error('参考图数量无效');
+  if (provider.requiresReference && !references?.length) throw new Error('当前图像模型需要参考图');
+  const credentialId = createHash('sha256').update(JSON.stringify(['image', provider.base, provider.model, String(settings.imageApiKey || '').trim()])).digest('hex');
+  return { prompt: params.prompt.trim(), count, ...(size !== undefined ? { size } : {}), base: provider.base, model: provider.model, credentialId,
+    ...(references ? internal ? { references: references.map(reference => ({ ...reference })) } : { referenceImages: references } : {}) };
 }
 async function verifiedBytes(candidate, label = '候选图片') {
   const info = await stat(candidate.path);
@@ -69,11 +67,16 @@ async function decodeRaster(path, signal) {
 }
 // Images are decoded before publication. A failed/aborted batch publishes no candidates.
 // Results stay in the existing job; generation never writes a design artifact or draft.
-export async function generateImageCandidates({ params, settings, outputDir, referencePath, signal, request = fetch, falOptions = {}, onRemote }) {
-  const checked = prepareImageGeneration(params, settings);
-  if (checked.base !== params.base || checked.model !== params.model) throw new Error('图像服务设置已变化，请重新提交生成任务');
+export async function generateImageCandidates({ params, settings, outputDir, privateInputs, signal, request = fetch, falOptions = {}, onRemote }) {
+  settings = { ...settings };
+  const checked = prepareImageGeneration(params, settings, { internal: true });
+  if (!Object.hasOwn(params, 'credentialId') || checked.credentialId !== params.credentialId) throw new Error('图像服务设置已变化，请重新提交生成任务');
+  params = checked;
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(180000)].filter(Boolean));
   deadline.throwIfAborted();
+  if (params.references && (!privateInputs?.root || !privateInputs?.jobId)) throw new Error('参考图缺少私有输入位置');
+  const images = params.references ? await readPrivateImages({ root: privateInputs.root, jobId: privateInputs.jobId,
+    summaries: params.references, policy: privateImagePolicy, signal: deadline }) : [];
   await mkdir(outputDir, { recursive: true });
   const stage = await mkdtemp(join(outputDir, '.stage-'));
   let published = false;
@@ -81,23 +84,22 @@ export async function generateImageCandidates({ params, settings, outputDir, ref
     let payload;
     const nativeFal = isFalBase(params.base);
     if (nativeFal) {
-      const result = await generateFalMedia({ ...falOptions, kind: 'image', params, key: settings.imageApiKey.trim(), signal: deadline, onRemote });
+      const result = await generateFalMedia({ ...falOptions, kind: 'image', params, images, key: settings.imageApiKey.trim(), signal: deadline, onRemote });
       payload = { data: result.images };
     } else {
       const headers = settings.imageApiKey?.trim() ? { authorization: `Bearer ${settings.imageApiKey.trim()}` } : {};
       let body;
-      if (params.reference) {
-        const bytes = await verifiedBytes({ ...params.reference, path: referencePath }, '参考图');
-        await decodeRaster(referencePath, deadline);
+      if (images.length) {
+        const image = images[0];
         body = new FormData();
         for (const [key, value] of Object.entries({ model: params.model, prompt: params.prompt, n: params.count, size: params.size })) body.set(key, String(value));
-        body.set('image', new Blob([bytes], { type: params.reference.mime }), `reference.${params.reference.mime.split('/')[1]}`);
+        body.set('image', new Blob([image.bytes], { type: image.mime }), `reference.${image.mime.split('/')[1]}`);
       } else {
         headers['content-type'] = 'application/json';
         body = JSON.stringify({ model: params.model, prompt: params.prompt, n: params.count, size: params.size });
       }
       deadline.throwIfAborted();
-      const response = await request(`${params.base}/images/${params.reference ? 'edits' : 'generations'}`, {
+      const response = await request(`${params.base}/images/${images.length ? 'edits' : 'generations'}`, {
         method: 'POST', redirect: 'error', signal: deadline,
         headers, body
       });
@@ -122,7 +124,7 @@ export async function generateImageCandidates({ params, settings, outputDir, ref
         bytes = await limitedBytes(image, maxImageBytes, deadline);
       } else throw new Error('图像服务没有返回候选图片');
       if (!bytes.length || bytes.length > maxImageBytes) throw new Error('候选图片须为非空且不超过 3 MB');
-      const type = rasterType(bytes), id = randomUUID(), filename = `${id}.${type === 'jpeg' ? 'jpg' : type}`;
+      const type = rasterImageType(bytes), id = randomUUID(), filename = `${id}.${type === 'jpeg' ? 'jpg' : type}`;
       const path = join(stage, filename);
       await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
       const metadata = await decodeRaster(path, deadline);
@@ -132,8 +134,8 @@ export async function generateImageCandidates({ params, settings, outputDir, ref
     deadline.throwIfAborted();
     await rename(stage, join(outputDir, 'candidates'));
     published = true;
-    return { candidates, model: params.model, prompt: params.prompt, size: params.size,
-      ...(params.reference ? { reference: params.reference } : {}) };
+    return { candidates, model: params.model, prompt: params.prompt, ...(params.size !== undefined ? { size: params.size } : {}),
+      ...(images.length ? { references: images.map(image => ({ mime: image.mime, bytes: image.bytes.length, sha256: image.sha256, width: image.width, height: image.height })) } : {}) };
   } catch (error) {
     // Fetch errors may contain endpoint URLs/credentials. The HTTP status above is safe;
     // provider bodies and transport causes never enter public job errors.

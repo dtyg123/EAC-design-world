@@ -1,13 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, rename, readdir, rm, rmdir, unlink, symlink, lstat } from 'node:fs/promises';
-import { join, dirname, resolve } from 'node:path';
+import { mkdtemp, mkdir, readFile, writeFile, rename, readdir, rm, rmdir, unlink, symlink, lstat, realpath } from 'node:fs/promises';
+import { join, dirname, resolve, relative, isAbsolute, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { DesignStore } from '../src/design-store.mjs';
 
 const fixtureRoot = process.env.EAC_TEMPLATE_TEST_ROOT || join(tmpdir(), 'opencode', 'eac-template-store');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+function relativeResourcePath(directory, file) {
+  const path = relative(directory, file);
+  assert.ok(path !== '' && !isAbsolute(path) && path.split(sep)[0] !== '..',
+    `Expected resource ${file} below physical directory ${directory}`);
+  return path;
+}
 const copyArgs = (overrides = {}) => ({
   title: 'Independent copy', brief: 'A local fixture', kind: 'motion', templateId: 'fixture-template',
   designSystemId: 'fixture-system', sessionId: 'fixture-session', editor: 'source',
@@ -100,8 +106,13 @@ test('source resources are private byte copies and survive removal of their orig
     assert.equal(resource.mime, 'text/css');
     assert.equal(resource.bytes, 18);
     assert.equal(resource.kind, 'css');
-    assert.equal(await readFile(resource.path, 'utf8'), 'h1 { color: red; }');
-    assert.ok(resource.path.startsWith(join(store.files, result.artifact.id)));
+    const resourceBytes = await readFile(resource.path);
+    assert.equal(resourceBytes.toString('utf8'), 'h1 { color: red; }');
+    assert.equal(resourceBytes.length, resource.bytes);
+    assert.equal(hash(resourceBytes), expectedContext.files[0].sha256);
+    // resourceFile returns a verified physical path; the caller's root may use an ancestor alias.
+    const physicalDirectory = await realpath(join(store.files, result.artifact.id));
+    assert.equal(relativeResourcePath(physicalDirectory, resource.path), join('r1.resources', 'assets', 'theme.css'));
     assert.notEqual(resource.path, original);
     const expectedBase = `/design-preview/${result.artifact.id}/1/pages/`;
     assert.equal(result.artifact.assetBase, expectedBase);
@@ -114,6 +125,35 @@ test('source resources are private byte copies and survive removal of their orig
   (await store.readContent(first.artifact.id)).resourceContext.files.length = 0;
   store.fileFor(first.artifact.id).resourceContext.files.length = 0;
   assert.deepEqual(store.state().projects.find(project => project.id === first.project.id).artifacts[0].resourceContext, expectedContext);
+}));
+
+test('resource paths retain physical identity through an aliased ancestor directory', t => withStore(t, async (_store, directory) => {
+  const physicalParent = join(directory, 'physical-parent');
+  const aliasParent = join(directory, 'alias-parent');
+  await mkdir(physicalParent);
+  await symlink(resolve(physicalParent), aliasParent, process.platform === 'win32' ? 'junction' : 'dir');
+  const store = await new DesignStore(join(aliasParent, 'store')).init();
+  const result = await store.createFromTemplate(sourceArgs());
+  const resource = await store.resourceFile(result.artifact.id, 1, 'assets/theme.css');
+  const callerDirectory = join(store.files, result.artifact.id);
+  const callerPath = join(callerDirectory, 'r1.resources', 'assets', 'theme.css');
+  const physicalDirectory = await realpath(callerDirectory);
+  assert.notEqual(callerDirectory, physicalDirectory, 'the fixture must exercise an aliased ancestor');
+  assert.equal(resource.path, await realpath(callerPath));
+  assert.notEqual(resource.path, callerPath, 'resourceFile must retain its physical-path contract');
+  const [actualInfo, callerInfo] = await Promise.all([lstat(resource.path, { bigint: true }), lstat(callerPath, { bigint: true })]);
+  assert.deepEqual([actualInfo.dev, actualInfo.ino], [callerInfo.dev, callerInfo.ino]);
+  const bytes = await readFile(resource.path);
+  assert.equal(bytes.toString('utf8'), 'h1 { color: red; }');
+  assert.equal(resource.bytes, bytes.length);
+  assert.equal(hash(bytes), result.artifact.resourceContext.files[0].sha256);
+  assert.equal(relativeResourcePath(physicalDirectory, resource.path), join('r1.resources', 'assets', 'theme.css'));
+  const sibling = join(`${physicalDirectory}-sibling`, 'r1.resources', 'assets', 'theme.css');
+  assert.ok(sibling.startsWith(physicalDirectory), 'a sibling can share the full directory string prefix');
+  for (const outside of [physicalDirectory, dirname(physicalDirectory), sibling]) {
+    assert.throws(() => relativeResourcePath(physicalDirectory, outside), { code: 'ERR_ASSERTION' });
+  }
+  await store.flush();
 }));
 
 test('only explicit resources add resourceContext and a root entry has a root asset base', t => withStore(t, async store => {

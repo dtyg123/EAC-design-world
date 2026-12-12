@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, mkdir, writeFile, symlink, realpath, readdir } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -175,3 +176,32 @@ test('HTTP rejects remote origins and arbitrary files; serves byte ranges only f
     assert.equal(invalid.status, 416);
   } finally { await app.close(); }
 }));
+
+test('private input recovery accepts the canonical data directory behind a configured directory alias', { timeout: 30000 }, async () => {
+  const parent = process.env.EAC_REFERENCE_TMP || tmpdir();
+  await mkdir(parent, { recursive: true });
+  const directory = await mkdtemp(join(parent, 'eac-input-alias-'));
+  const actual = join(directory, 'physical'), alias = join(directory, 'configured');
+  let engine, passed = false;
+  try {
+    await mkdir(actual);
+    await symlink(actual, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    engine = await createEngine({ dataDir: alias });
+    assert.equal(await realpath(engine.store.root), await realpath(actual));
+    const inputs = join(actual, 'image-inputs');
+    assert.deepEqual(await readdir(inputs), []);
+    const owned = join(inputs, randomUUID());
+    await writeFile(owned, 'interrupted legacy input');
+    await engine.close(); engine = await createEngine({ dataDir: alias });
+    assert.deepEqual(await readdir(inputs), []);
+    const privateFile = join(inputs, randomUUID());
+    await writeFile(privateFile, 'private');
+    await engine.settingsUpdate({ outputRoot: alias });
+    assert.equal(await engine.canServeFile(privateFile), false);
+    passed = true;
+  } finally {
+    await engine?.close();
+    if (passed) await rm(directory, { recursive: true, force: true });
+    else console.error('Private input alias failure retained:', directory);
+  }
+});

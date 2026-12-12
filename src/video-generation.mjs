@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { probeMedia, runMediaProcess } from './media/index.mjs';
 import { generationUrl, loopbackUrl, limitedBytes } from './generation-http.mjs';
 import { isFalBase, falProfile, generateFalMedia } from './fal-generation.mjs';
+import { normalizePrivateImages, readPrivateImages, firstFrameImagePolicy } from './private-image-inputs.mjs';
 
 const sizes = new Set(['1280x720', '720x1280', '1792x1024', '1024x1792']);
 const maximumBytes = 256 * 1024 * 1024;
@@ -37,19 +38,39 @@ export function videoGenerationStatus(settings) {
     const profile = falProfile(model, 'video');
     return { base, model, available: Boolean(settings.videoApiKey?.trim() && profile), provider: 'fal',
       seconds: profile?.seconds || [5, 10], sizes: profile?.sizes || ['720p-16:9', '720p-9:16'],
+      requiresReference: profile?.requiresReference === true, maxReferences: profile?.maxReferences || 0,
+      ...(profile?.resolutions ? { resolutions: profile.resolutions } : {}),
       detail: !profile ? '请选择已适配的 fal 视频模型（Wan 2.5）' : !settings.videoApiKey?.trim() ? '请在设置中填写 fal API Key' : '已配置 fal 视频服务' };
   }
   const available = Boolean(base && model && (settings.videoApiKey?.trim() || loopbackUrl(new URL(base))));
-  return { base, model, available, detail: available ? '已配置视频生成服务' : '请在设置中填写视频 API 地址、模型与密钥；本机服务可不填密钥' };
+  return { base, model, available, requiresReference: false, maxReferences: 0,
+    detail: available ? '已配置视频生成服务' : '请在设置中填写视频 API 地址、模型与密钥；本机服务可不填密钥' };
 }
-export function prepareVideoGeneration(params = {}, settings) {
+export function prepareVideoGeneration(params = {}, settings, { internal = false } = {}) {
+  if (Object.hasOwn(params, 'reference') || (!internal && Object.hasOwn(params, 'references'))) throw new Error('参考图摘要仅能由内部私有输入生成');
+  if (internal && (params.referenceImage !== undefined || params.referenceImages !== undefined)) throw new Error('参考图必须先保存为私有输入');
   const provider = videoGenerationStatus(settings);
   if (!provider.available) throw new Error(provider.detail);
   if (typeof params.prompt !== 'string' || !params.prompt.trim() || params.prompt.length > (isFalBase(provider.base) ? 1500 : 4000)) throw new Error(`视频描述须为 1 至 ${isFalBase(provider.base) ? 1500 : 4000} 字`);
-  const seconds = params.seconds ?? provider.seconds?.[0] ?? 4, size = params.size ?? provider.sizes?.[0] ?? '1280x720';
+  const seconds = params.seconds ?? provider.seconds?.[0] ?? 4;
   if (!(provider.seconds || [4, 8, 12]).includes(seconds)) throw new Error(`视频时长须为 ${(provider.seconds || [4, 8, 12]).join('、')} 秒`);
-  if (provider.sizes ? !provider.sizes.includes(size) : !sizes.has(size)) throw new Error('请选择支持的视频尺寸');
-  return { prompt: params.prompt.trim(), seconds, size, base: provider.base, model: provider.model };
+  let size, resolution;
+  if (provider.requiresReference) {
+    if (params.size !== undefined) throw new Error('图生视频不能指定尺寸，请选择分辨率');
+    resolution = params.resolution === undefined ? '1080p' : params.resolution;
+    if (!provider.resolutions.includes(resolution)) throw new Error('请选择支持的视频分辨率');
+  } else {
+    size = params.size ?? provider.sizes?.[0] ?? '1280x720';
+    if (provider.sizes ? !provider.sizes.includes(size) : !sizes.has(size)) throw new Error('请选择支持的视频尺寸');
+  }
+  if (!provider.maxReferences && (params.references !== undefined || params.referenceImage !== undefined || params.referenceImages !== undefined)) throw new Error('当前视频模型不支持参考图');
+  const references = internal ? params.references : normalizePrivateImages(params, { maxCount: provider.maxReferences || 1, required: provider.requiresReference });
+  if (references !== undefined && (!Array.isArray(references) || !references.length || references.length > provider.maxReferences
+    || (internal && !Object.hasOwn(params, 'references')))) throw new Error('参考图数量无效');
+  if (provider.requiresReference && !references?.length) throw new Error('当前视频模型需要参考图');
+  const credentialId = createHash('sha256').update(JSON.stringify(['video', provider.base, provider.model, String(settings.videoApiKey || '').trim()])).digest('hex');
+  return { prompt: params.prompt.trim(), seconds, ...(size !== undefined ? { size } : { resolution }), base: provider.base, model: provider.model, credentialId,
+    ...(references ? internal ? { references: references.map(reference => ({ ...reference })) } : { referenceImages: references } : {}) };
 }
 async function digest(path, signal) {
   const hash = createHash('sha256');
@@ -64,11 +85,16 @@ export async function verifyGeneratedVideo(candidate, signal) {
 
 // The same engine queue owns local lifecycle; the remote provider owns its render.
 // Local cancellation stops polling/download/decoding. It cannot promise provider cancellation.
-export async function generateVideoCandidate({ params, settings, outputDir, signal, onRemote = async () => {}, request = fetch, pollIntervalMs = 2000, publishCandidate = rename, falOptions = {} }) {
-  const checked = prepareVideoGeneration(params, settings);
-  if (checked.base !== params.base || checked.model !== params.model) throw new Error('视频服务设置已变化，请重新提交生成任务');
+export async function generateVideoCandidate({ params, settings, outputDir, privateInputs, signal, onRemote = async () => {}, request = fetch, pollIntervalMs = 2000, publishCandidate = rename, falOptions = {} }) {
+  settings = { ...settings };
+  const checked = prepareVideoGeneration(params, settings, { internal: true });
+  if (!Object.hasOwn(params, 'credentialId') || checked.credentialId !== params.credentialId) throw new Error('视频服务设置已变化，请重新提交生成任务');
+  params = checked;
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(20 * 60 * 1000)].filter(Boolean));
   deadline.throwIfAborted();
+  if (params.references && (!privateInputs?.root || !privateInputs?.jobId)) throw new Error('参考图缺少私有输入位置');
+  const images = params.references ? await readPrivateImages({ root: privateInputs.root, jobId: privateInputs.jobId,
+    summaries: params.references, policy: firstFrameImagePolicy, signal: deadline }) : [];
   await mkdir(outputDir, { recursive: true });
   outputDir = await realpath(outputDir);
   const stage = await mkdtemp(join(outputDir, '.stage-'));
@@ -88,7 +114,7 @@ export async function generateVideoCandidate({ params, settings, outputDir, sign
     try {
       let id, response;
       if (isFalBase(params.base)) {
-        const remote = await generateFalMedia({ ...falOptions, kind: 'video', params, key: settings.videoApiKey.trim(), signal: deadline, onRemote });
+        const remote = await generateFalMedia({ ...falOptions, kind: 'video', params, images, key: settings.videoApiKey.trim(), signal: deadline, onRemote });
         id = remote.id;
         response = await (falOptions.request || request)(remote.url, { signal: deadline, redirect: 'error' });
         if (!response.ok) { await response.body?.cancel(); throw new Error(`fal 视频下载失败：HTTP ${response.status}`); }
@@ -120,19 +146,26 @@ export async function generateVideoCandidate({ params, settings, outputDir, sign
       } }), createWriteStream(staged, { flags: 'wx', mode: 0o600 }), { signal: deadline });
       const metadata = await probeMedia(staged, { signal: deadline });
       const nativeFal = isFalBase(params.base);
-      const [requestedWidth, requestedHeight] = params.size.split('x').map(Number);
+      const imageToVideo = nativeFal && falProfile(params.model, 'video').requiresReference;
       const { width, height } = metadata;
       // fal's resolution/aspect controls do not promise exact pixel dimensions.
       // Bound and validate the decoded output, and retain its actual dimensions.
-      const requestedRatio = params.size === '720p-16:9' ? 16 / 9 : 9 / 16;
       const videoStream = metadata.streams.find(stream => stream.codec_type === 'video');
       const rotations = [videoStream?.tags?.rotate, ...(videoStream?.side_data_list || []).map(data => data.rotation)].filter(value => value !== undefined);
       const neutralGeometry = (!videoStream?.sample_aspect_ratio || ['1:1', '0:1', 'N/A'].includes(videoStream.sample_aspect_ratio))
         && rotations.every(value => Number.isFinite(Number(value)) && Number(value) % 360 === 0);
-      const dimensionsMatch = nativeFal
-        ? neutralGeometry && Number.isInteger(width) && Number.isInteger(height) && width >= 160 && height >= 160 && width <= 3840 && height <= 3840
-          && width * height <= 3840 * 2160 && Math.abs(width / height / requestedRatio - 1) <= 0.01
-        : width === requestedWidth && height === requestedHeight;
+      let dimensionsMatch;
+      if (nativeFal) {
+        dimensionsMatch = neutralGeometry && Number.isInteger(width) && Number.isInteger(height) && width >= 160 && height >= 160 && width <= 3840 && height <= 3840
+          && width * height <= 3840 * 2160;
+        if (!imageToVideo) {
+          const requestedRatio = params.size === '720p-16:9' ? 16 / 9 : 9 / 16;
+          dimensionsMatch &&= Math.abs(width / height / requestedRatio - 1) <= 0.01;
+        }
+      } else {
+        const [requestedWidth, requestedHeight] = params.size.split('x').map(Number);
+        dimensionsMatch = width === requestedWidth && height === requestedHeight;
+      }
       if (!metadata.streams.some(s => s.codec_type === 'video' && s.codec_name === 'h264')
         || !metadata.format?.format_name?.split(',').includes('mp4') || !dimensionsMatch
         || !Number.isFinite(metadata.duration) || Math.abs(metadata.duration - params.seconds) > 0.25) {
@@ -142,7 +175,8 @@ export async function generateVideoCandidate({ params, settings, outputDir, sign
       const sha256 = await digest(staged, deadline);
       deadline.throwIfAborted();
       await publishCandidate(staged, path);
-      result = { path, bytes, sha256, width, height, duration: metadata.duration, model: params.model, remoteId: id };
+      result = { path, bytes, sha256, width, height, duration: metadata.duration, model: params.model, remoteId: id,
+        ...(images.length ? { references: images.map(image => ({ mime: image.mime, bytes: image.bytes.length, sha256: image.sha256, width: image.width, height: image.height })) } : {}) };
     } finally { await rm(stage, { recursive: true, force: true }); }
     deadline.throwIfAborted();
     return result;

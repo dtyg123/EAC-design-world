@@ -23,9 +23,15 @@ export function modelCatalogView(settings, kind, cached) {
   const matches = cached?.identity === config.identity;
   const selectedModel = settings[`${kind}Model`] || '';
   const presets = isFalBase(config.base) ? Object.keys(falProfiles).filter(id => falProfile(id, kind)) : config.base === providers[0].base ? [kind === 'image' ? 'gpt-image-1' : 'sora-2'] : [];
-  const models = (matches ? cached.models : presets.map(id => ({ id })))
-    .map(model => ({ id: model.id, source: matches ? 'catalog' : 'preset', ...(isFalBase(config.base) ? { supported: Boolean(falProfile(model.id, kind)) } : {}) }));
-  if (selectedModel && !models.some(model => model.id === selectedModel)) models.push({ id: selectedModel, source: 'selected', ...(isFalBase(config.base) ? { supported: Boolean(falProfile(selectedModel, kind)) } : {}) });
+  const models = [], seen = new Set();
+  const add = (id, source) => {
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    models.push({ id, source, ...(isFalBase(config.base) ? { supported: Boolean(falProfile(id, kind)) } : {}) });
+  };
+  for (const model of matches ? cached.models : []) add(model.id, 'catalog');
+  for (const id of presets) add(id, 'preset');
+  add(selectedModel, 'selected');
   return { kind, base: config.base, selectedModel, providers: structuredClone(providers), models,
     refreshedAt: matches ? cached.refreshedAt : null,
     detail: isFalBase(config.base) ? 'fal 公开目录不证明模型权限或额度；仅已适配模型可生成，选择后需要保存设置。' : '目录不声明模型的生成能力；图像须支持 Images，视频须支持 Videos，具体可用性以服务实际响应为准。' };

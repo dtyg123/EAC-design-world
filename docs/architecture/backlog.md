@@ -60,6 +60,8 @@ the old implementation has gone, checks pass, and the result is independently re
 
 | A44 | P1 / implemented; final acceptance in progress.md | Template details, explicit independent copies, bounded EAC sharing and saved-source MP4 | Existing DesignStore atomically publishes new r1/resources; native/source/reference modes and per-file licensing stay distinct. Shared engine HTTP/native/MCP, opaque scoped preview/export, actual pixel/video checks and retained drafts. Runtime AGPL notices/source survive copy/edit/re-export; no HyperFrames ZIP/arbitrary runtime compatibility; ADR-030 |
 
+| A45 | P1 / implemented; verification in progress.md | Ordered reference edits and first-frame video in the existing workbench | Shared private snapshot/decode/cleanup module; reviewed GPT edit and Wan I2V profiles, credential-bound admission/execution, capability-driven forms and explicit adoption. Whole-group budgets, canonical data aliases, all-job capacity and close drain remain one engine/Store queue; no live account/data-URI quality or stable retry/resume claim; ADR-031 |
+
 ## Requires confirmation
 
 The proposed A22 human-selection-wins behavior needs a product decision because it
